@@ -24,6 +24,7 @@ import {
   heading,
   sendBooking,
 } from './support/bookings.ts';
+import { askToVisit, cancelGuestVisits, visitSlots, withSchedule } from './support/visits.ts';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -278,6 +279,60 @@ test.describe('booking without an account', () => {
         await expect(page.getByRole('main').getByText(/^กำลัง(ยืนยัน|เปิด)/)).toHaveCount(0);
         await check(page);
       }
+    });
+  }
+});
+
+test.describe('a viewing', () => {
+  let admin: APIRequestContext;
+  test.beforeAll(async () => {
+    admin = await signedInClient(createAdmin());
+  });
+  test.beforeEach(forgetRequests);
+  test.afterEach(() => cancelGuestVisits(admin));
+  test.afterAll(() => admin.dispose());
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`has no serious or critical axe violation at ${viewport.width}px`, async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      await page.goto('/visit');
+      const submit = page.getByRole('button', { name: 'ส่งคำขอนัดดูห้อง' });
+      await expect(submit).toBeEnabled({ timeout: 20_000 });
+      await check(page);
+      await submit.click();
+      await expect(page.locator('input[name="roomNumbers"]').first()).toBeFocused();
+      await check(page);
+
+      const rooms = (await freeRooms(request, 5)).map(({ number }) => number);
+      const free = (await visitSlots(request)).filter(({ remaining }) => remaining > 0);
+      const { startsAt } = free.at(-1)!;
+      await withSchedule(admin, { capacityPerSlot: 1 }, async () => {
+        await askToVisit(page, { rooms, startsAt, email: newEmail('a11y-visit') });
+        await expect(page.getByRole('link', { name: `จองห้อง ${rooms[0]}` })).toBeVisible();
+        await check(page);
+        // With a full slot, and five rooms chosen.
+        await page.goto(`/visit?room=${rooms[0]}`);
+        const day = new Date(startsAt).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+        await page.locator(`input[name="visitDay"][value="${day}"]`).check();
+        await page.getByRole('button', { name: 'เลือกห้องอื่นเพิ่ม' }).click();
+        for (const number of rooms) {
+          await page.locator(`input[name="roomNumbers"][value="${number}"]`).check();
+        }
+        await expect(page.getByText('ครบ 5 ห้องแล้ว')).toBeVisible();
+        await check(page);
+      });
+      await withSchedule(admin, { visitsEnabled: false }, async () => {
+        await page.goto('/visit');
+        await expect(heading(page, 'ยังไม่เปิดรับนัดดูห้องทางเว็บ')).toBeVisible();
+        await check(page);
+      });
     });
   }
 });

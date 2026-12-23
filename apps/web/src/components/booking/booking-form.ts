@@ -2,6 +2,7 @@ import { bookingRequestSchema } from '@tew-resident/shared/schemas/booking';
 import { type RefObject, useEffect } from 'react';
 import { z } from 'zod';
 
+import { fillEmptyFields, textFieldOf } from '@/components/forms/draft-fields';
 import { ApiError } from '@/lib/api/error';
 import type { PublicRoomCard } from '@/lib/api/public-types';
 import { readDraft, saveDraft, useSavedDraft } from '@/lib/booking-draft';
@@ -50,11 +51,6 @@ export function atSlip(error: ApiError): ApiError {
 
 const DRAFT_FIELDS = ['contactName', 'contactPhone', 'contactEmail', 'moveInDate'] as const;
 
-const inputOf = (form: HTMLFormElement, name: string) => {
-  const input = form.elements.namedItem(name);
-  return input instanceof HTMLInputElement ? input : null;
-};
-
 /**
  * Puts what was typed before into the empty fields of the form, and keeps what is typed from now
  * on. A field that already has text keeps it: the browser or the visitor was first.
@@ -62,26 +58,23 @@ const inputOf = (form: HTMLFormElement, name: string) => {
 export function useFormDraft(ref: RefObject<HTMLFormElement | null>) {
   const draft = useSavedDraft();
   useEffect(() => {
-    const form = ref.current;
-    if (!form || !draft) return;
-    for (const name of DRAFT_FIELDS) {
-      const input = inputOf(form, name);
-      if (input?.value === '') input.value = draft[name];
-    }
+    if (ref.current && draft) fillEmptyFields(ref.current, DRAFT_FIELDS, draft);
   }, [draft, ref]);
 
   function keep() {
     const form = ref.current;
     if (!form) return;
     const before = readDraft();
-    const valueOf = (name: string) => inputOf(form, name)?.value;
+    const slip = form.elements.namedItem('file');
+    const hasFile = slip instanceof HTMLInputElement && (slip.files?.length ?? 0) > 0;
+    const valueOf = (name: string) => textFieldOf(form, name)?.value;
     saveDraft({
       contactName: valueOf('contactName') ?? '',
       contactPhone: valueOf('contactPhone') ?? '',
       // The form of a proven email does not ask for it.
       contactEmail: valueOf('contactEmail') ?? before?.contactEmail ?? '',
       moveInDate: valueOf('moveInDate') ?? '',
-      hadSlip: (inputOf(form, 'file')?.files?.length ?? 0) > 0 || (before?.hadSlip ?? false),
+      hadSlip: hasFile || (before?.hadSlip ?? false),
     });
   }
   return { hadSlip: draft?.hadSlip ?? false, keep };

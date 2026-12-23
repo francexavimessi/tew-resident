@@ -14,7 +14,7 @@ import { type ApiError, toApiError } from '@/lib/api/error';
 import type { DormContact } from '@/lib/contact';
 import type { MoveInRange } from '@/lib/move-in';
 import { goTo } from '@/lib/navigate';
-import { clearPending } from '@/lib/pending-request';
+import { clearPending, type PendingKind } from '@/lib/pending-request';
 import { useFragmentToken } from '@/lib/use-fragment-token';
 
 /** One request per token, also when an effect runs twice: the second would find it used up. */
@@ -33,6 +33,12 @@ function confirmLink(token: string): Promise<Confirmation> {
   return request;
 }
 
+/** What the link was for. Null when the outcome does not say: a page that waits finds out itself. */
+function kindOf(outcome: Confirmation['outcome']): PendingKind | null {
+  if (outcome.includes('VISIT') || outcome === 'SLOT_FULL') return 'visit';
+  return outcome.includes('BOOKING') || outcome === 'DEPOSIT_SLIP_REQUIRED' ? 'booking' : null;
+}
+
 const ways = (
   <div className="flex flex-wrap gap-2">
     <Link href="/my/bookings" className={buttonVariants()}>
@@ -46,6 +52,7 @@ const ways = (
 
 export interface ConfirmEmailLinkProps {
   requiresSlip?: boolean;
+  visitsEnabled?: boolean;
   moveIn: MoveInRange;
   contact: DormContact;
 }
@@ -55,7 +62,12 @@ export interface ConfirmEmailLinkProps {
  * or a link preview that fetches the page never gets the token, which is after the #, and runs no
  * script. The API uses a link once; opening it again explains itself.
  */
-export function ConfirmEmailLink({ requiresSlip = false, moveIn, contact }: ConfirmEmailLinkProps) {
+export function ConfirmEmailLink({
+  requiresSlip = false,
+  visitsEnabled = false,
+  moveIn,
+  contact,
+}: ConfirmEmailLinkProps) {
   const token = useFragmentToken('token');
   const [round, setRound] = useState(0);
   const [answer, setAnswer] = useState<
@@ -68,7 +80,8 @@ export function ConfirmEmailLink({ requiresSlip = false, moveIn, contact }: Conf
     confirmLink(token).then(
       (confirmation) => {
         // Also for the page that waits in this browser, or that LINE closed.
-        clearPending(confirmation.outcome.includes('VISIT') ? 'visit' : 'booking');
+        const kind = kindOf(confirmation.outcome);
+        if (kind) clearPending(kind);
         if (confirmation.outcome === 'EMAIL_VERIFIED') {
           clearPending('lookup');
           void goTo('/my/bookings');
@@ -108,6 +121,7 @@ export function ConfirmEmailLink({ requiresSlip = false, moveIn, contact }: Conf
         confirmation={answer.confirmation}
         room={null}
         requiresSlip={requiresSlip}
+        visitsEnabled={visitsEnabled}
         moveIn={moveIn}
         contact={contact}
       />

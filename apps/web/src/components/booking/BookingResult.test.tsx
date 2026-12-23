@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api/error';
 import { readDraft, saveDraft } from '@/lib/booking-draft';
+import { EMPTY_VISIT_DRAFT, readVisitDraft, saveVisitDraft } from '@/lib/visit-draft';
 import { BOOKING_ID, CONTACT, makeBooking } from '@/test/booker-fixtures';
-import { makeRoom } from '@/test/room-fixtures';
+import { makeFloor, makeRoom } from '@/test/room-fixtures';
+import { makeOptions } from '@/test/visit-fixtures';
 
 import { BookingResult } from './BookingResult';
 
@@ -135,6 +137,67 @@ describe('BookingResult', () => {
     setup({ outcome: 'ROOM_NOT_AVAILABLE', message: 'x', alternatives: [] });
     expect(screen.getByText(/ตอนนี้ไม่มีห้องว่าง/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'โทร 020000000' })).toBeVisible();
+  });
+
+  it('fits a booking and a viewing when only the link is known (/verify)', async () => {
+    mocks.apiRequest.mockImplementation((_: string, path: string) =>
+      Promise.resolve(
+        path.endsWith('visit-slots')
+          ? { slots: makeOptions().slots }
+          : {
+              floors: [makeFloor(3, [makeRoom({ number: '305' })])],
+              summary: { availableCount: 1, totalCount: 1 },
+              floorOptions: [],
+            },
+      ),
+    );
+    const refusal: Confirmation = {
+      outcome: 'ROOM_NOT_AVAILABLE',
+      message: 'x',
+      alternatives: [makeRoom({ number: '302' })],
+    };
+    const { container, unmount } = setup(refusal, { room: null, visitsEnabled: true });
+    expect(screen.getByRole('heading', { name: 'ห้องที่เลือกไม่ว่างแล้ว' })).toHaveFocus();
+    expect(container).not.toHaveTextContent('ห้องนี้เพิ่งถูกจอง');
+    expect(screen.getByRole('button', { name: /จองห้อง 302/ })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'นัดดูห้องอื่น' }));
+    expect(await screen.findByRole('checkbox', { name: /^305/ })).toBeVisible();
+    unmount();
+    setup(refusal, { room: null, visitsEnabled: false });
+    expect(screen.queryByRole('button', { name: 'นัดดูห้องอื่น' })).not.toBeInTheDocument();
+  });
+
+  it('keeps nothing of a viewing that is refused for good (/verify)', async () => {
+    saveVisitDraft({
+      ...EMPTY_VISIT_DRAFT,
+      contactName: 'สมหญิง ใจดี',
+      contactPhone: '0812345678',
+      roomNumbers: ['305'],
+      slotStartsAt: makeOptions().slots[0]!.startsAt,
+    });
+    mocks.apiRequest.mockImplementation((_: string, path: string) => {
+      if (path === '/api/booker/visits') return Promise.resolve({ outcome: 'CONTACT_BLOCKED' });
+      return Promise.resolve(
+        path.endsWith('visit-slots')
+          ? { slots: makeOptions().slots }
+          : {
+              floors: [makeFloor(3, [makeRoom({ number: '305' })])],
+              summary: { availableCount: 1, totalCount: 1 },
+              floorOptions: [],
+            },
+      );
+    });
+    const user = userEvent.setup();
+    const { container } = setup(
+      { outcome: 'ROOM_NOT_AVAILABLE', message: 'x' },
+      { room: null, visitsEnabled: true },
+    );
+    expect(container).toHaveTextContent('คำขอของคุณจึงยังไม่ถึงหอพัก');
+    await user.click(screen.getByRole('button', { name: 'นัดดูห้องอื่น' }));
+    await user.click(await screen.findByRole('checkbox', { name: /ยินยอม/ }));
+    await user.click(screen.getByRole('button', { name: 'นัดดูห้อง' }));
+    expect(await screen.findByRole('heading', { name: 'กรุณาติดต่อหอพัก' })).toBeVisible();
+    expect(readVisitDraft()).toBeNull();
   });
 
   it('asks only for the slip when it has become necessary (AC-52)', async () => {

@@ -8,6 +8,7 @@ import {
   publicSitemapSchema,
   publicSiteSchema,
 } from '@tew-resident/shared/schemas/public';
+import { visitSlotsSchema } from '@tew-resident/shared/schemas/visit-slots';
 import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
 import type { z } from 'zod';
@@ -115,6 +116,10 @@ export function getRoomSuggestions({ limit, exclude, type }: Partial<PublicRoomS
 export const getRoom = cache((roomNumber: string) =>
   apiGet(`/api/public/rooms/${encodeURIComponent(roomNumber)}`, publicRoomDetailSchema),
 );
+
+/** GET /api/public/visit-slots: every slot on offer, full ones too. None while viewings are off. */
+export const getVisitSlots = async () =>
+  (await apiGet('/api/public/visit-slots', visitSlotsSchema)).slots;
 
 /** GET /api/public/sitemap: every live room with the time its page last changed. */
 export function getSitemap() {

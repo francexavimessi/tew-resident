@@ -94,6 +94,23 @@ describe('/rooms/[roomNumber]', () => {
     for (const link of book) expect(link).toHaveAttribute('href', '/rooms/301/book');
   });
 
+  it('offers a viewing beside each booking button, unless the dorm takes none (AC-57)', async () => {
+    const { unmount } = await renderRoom();
+    expect(screen.queryByRole('link', { name: 'นัดดูห้อง' })).not.toBeInTheDocument();
+    unmount();
+    api.getSite.mockResolvedValue(
+      makeSite({ features: { requireDepositSlip: false, visitsEnabled: true } }),
+    );
+    const { unmount: close } = await renderRoom();
+    const visit = screen.getAllByRole('link', { name: 'นัดดูห้อง' });
+    expect(visit).toHaveLength(2);
+    for (const link of visit) expect(link).toHaveAttribute('href', '/visit?room=301');
+    close();
+    api.getRoom.mockResolvedValue(makeRoomDetail({ status: 'RESERVED' }));
+    await renderRoom();
+    expect(screen.queryByRole('link', { name: 'นัดดูห้อง' })).not.toBeInTheDocument();
+  });
+
   it.each(['RESERVED', 'OCCUPIED', 'MAINTENANCE'] as const)(
     'has no booking button anywhere for a %s room (AC-3)',
     async (status) => {

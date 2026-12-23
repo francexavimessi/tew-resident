@@ -93,7 +93,7 @@ test('the link of a lookup email opens the items, also for the tab that waits', 
 });
 
 test('no page of a booker is indexed or cached', async ({ request }) => {
-  for (const path of ['/my/bookings', '/verify']) {
+  for (const path of ['/my/bookings', '/verify', '/visit']) {
     const response = await request.get(path, { maxRedirects: 0 });
     expect(response.status(), path).toBe(200);
     expect(await response.text(), path).toMatch(/<meta name="robots" content="noindex/);

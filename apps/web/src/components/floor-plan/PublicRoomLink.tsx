@@ -14,6 +14,11 @@ export function bookHref(roomNumber: string): string {
   return `${roomHref(roomNumber)}/book`;
 }
 
+/** The form for a viewing, with the room chosen. */
+export function visitHref(roomNumber: string): string {
+  return `/visit?room=${encodeURIComponent(roomNumber)}`;
+}
+
 export interface PublicRoomLinkProps {
   room: PublicRoomCard;
   layout?: 'tile' | 'row';

@@ -145,12 +145,10 @@ test('a guest is asked to log in, and comes back to the page (AC-8)', async ({ p
 test('guests are not sent to the login page where no account is needed (AC-8)', async ({
   request,
 }) => {
-  for (const open of ['/my/bookings', '/verify', '/rooms', '/privacy']) {
+  for (const open of ['/my/bookings', '/verify', '/visit', '/rooms', '/privacy']) {
     const response = await request.get(open, { maxRedirects: 0 });
     expect(response.status(), open).toBe(200);
   }
-  // 404 until T30 builds it.
-  expect([200, 404]).toContain((await request.get('/visit', { maxRedirects: 0 })).status());
 });
 
 test('a cookie without a session is not a login, and does not loop', async ({ page, context }) => {

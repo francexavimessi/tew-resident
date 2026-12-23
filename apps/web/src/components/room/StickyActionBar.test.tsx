@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 
 import { StickyActionBar } from './StickyActionBar';
 
-const contacts = { phone: '020000000', lineUrl: 'https://line.me/R/ti/p/%40example-dorm' };
+const contacts = {
+  phone: '020000000',
+  lineUrl: 'https://line.me/R/ti/p/%40example-dorm',
+  visitsEnabled: true,
+};
 
 describe('StickyActionBar', () => {
   it('offers booking (orange), a call and LINE for an available room', () => {
@@ -26,6 +30,7 @@ describe('StickyActionBar', () => {
     (status) => {
       render(<StickyActionBar roomNumber="302" status={status} {...contacts} />);
       expect(screen.queryByRole('link', { name: 'จองห้องนี้' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'นัดดูห้อง' })).not.toBeInTheDocument();
       const other = screen.getByRole('link', { name: 'ดูห้องว่างอื่น' });
       expect(other).toHaveAttribute('href', '/rooms?available=1');
       expect(other).not.toHaveClass('bg-cta');
@@ -33,8 +38,30 @@ describe('StickyActionBar', () => {
     },
   );
 
+  it('offers a viewing beside the booking while the dorm takes them (AC-57)', () => {
+    const { rerender } = render(
+      <StickyActionBar roomNumber="301" status="AVAILABLE" {...contacts} />,
+    );
+    const visit = screen.getByRole('link', { name: 'นัดดูห้อง' });
+    expect(visit).toHaveAttribute('href', '/visit?room=301');
+    expect(visit).not.toHaveClass('bg-cta');
+    rerender(
+      <StickyActionBar roomNumber="301" status="AVAILABLE" {...contacts} visitsEnabled={false} />,
+    );
+    expect(screen.queryByRole('link', { name: 'นัดดูห้อง' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'จองห้องนี้' })).toBeInTheDocument();
+  });
+
   it('leaves out a call or LINE the dorm has not set', () => {
-    render(<StickyActionBar roomNumber="301" status="AVAILABLE" phone={null} lineUrl={null} />);
+    render(
+      <StickyActionBar
+        roomNumber="301"
+        status="AVAILABLE"
+        phone={null}
+        lineUrl={null}
+        visitsEnabled
+      />,
+    );
     expect(screen.queryByRole('link', { name: /โทร/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /LINE/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'จองห้องนี้' })).toBeInTheDocument();

@@ -11,6 +11,15 @@ import {
   heading,
   sendBooking,
 } from './support/bookings.ts';
+import {
+  cancelGuestVisits,
+  fillVisit,
+  roomBox,
+  sendVisit,
+  SENT,
+  slotRadio,
+  visitSlots,
+} from './support/visits.ts';
 
 /** The browser inside the LINE app, on a small phone (AC-57). */
 test.use({
@@ -26,7 +35,10 @@ test.beforeAll(async () => {
   admin = await signedInClient(createAdmin());
 });
 test.beforeEach(forgetRequests);
-test.afterEach(() => cancelGuestBookings(admin));
+test.afterEach(async () => {
+  await cancelGuestBookings(admin);
+  await cancelGuestVisits(admin);
+});
 test.afterAll(() => admin.dispose());
 
 async function fits(page: Page): Promise<void> {
@@ -80,5 +92,40 @@ test('books in the browser of LINE, through a reload and a closed page (AC-57)',
 
   await reopened.goto('/my/bookings');
   await expect(heading(reopened, `จองห้อง ${number}`)).toBeVisible();
+  await fits(reopened);
+});
+
+test('asks for a viewing in the browser of LINE, through a reload and a closed page (AC-57)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const rooms = (await freeRooms(request, 2)).map(({ number }) => number);
+  const free = (await visitSlots(request)).filter(({ remaining }) => remaining > 0);
+  const { startsAt } = free.at(-1)!;
+  const email = newEmail('line');
+  await fillVisit(page, { rooms, startsAt, email });
+  await fits(page);
+
+  // A reload before sending: everything is as it was, but the consent is asked again.
+  await page.reload();
+  for (const number of rooms) await expect(roomBox(page, number)).toBeChecked();
+  await expect(slotRadio(page, startsAt)).toBeChecked();
+  await expect(page.getByLabel('ชื่อ-นามสกุล')).not.toHaveValue('');
+  await expect(page.getByRole('checkbox', { name: /ยินยอม/ })).not.toBeChecked();
+  await page.getByRole('checkbox', { name: /ยินยอม/ }).check();
+  await sendVisit(page);
+  await fits(page);
+
+  const path = page.url();
+  const reopened = await context.newPage();
+  await page.close();
+  await reopened.goto(path);
+  await expect(codeField(reopened)).toBeVisible();
+  await codeField(reopened).fill(await codeFor(email));
+  await reopened.getByRole('button', { name: 'ยืนยันอีเมล' }).click();
+  await expect(heading(reopened, SENT)).toBeVisible();
+  expect(reopened.url()).toBe(path);
+  await expect(reopened.getByRole('link', { name: `จองห้อง ${rooms[1]}` })).toBeVisible();
   await fits(reopened);
 });

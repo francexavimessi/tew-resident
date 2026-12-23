@@ -7,6 +7,7 @@ import { type ReactNode, useState } from 'react';
 
 import { ContactButtons } from '@/components/contact/ContactButtons';
 import { Notice } from '@/components/ui/notice';
+import { FlowStep } from '@/components/verification/FlowStep';
 import type { ElsewhereOutcome } from '@/components/verification/use-verification-status';
 import { VerifyEmailStep } from '@/components/verification/VerifyEmailStep';
 import type { PublicRoomCard } from '@/lib/api/public-types';
@@ -37,12 +38,6 @@ type Result =
   | { kind: 'elsewhere'; outcome: ElsewhereOutcome }
   /** Before the email was asked for. */
   | { kind: 'taken'; free: PublicRoomCard[] };
-
-const Step = ({ number, children }: { number: 1 | 2; children: ReactNode }) => (
-  <p className="mb-4 text-sm font-semibold text-primary">
-    ขั้นที่ {number} จาก 3 · {children}
-  </p>
-);
 
 /**
  * Booking without an account (AC-9): form → code from the email → result, on one page. A reload, or
@@ -103,7 +98,7 @@ export function BookingFlow({
     <>
       {pending ? (
         <div className="rounded-2xl bg-surface p-5">
-          <Step number={2}>ห้องยังไม่ถูกกันไว้จนกว่าจะยืนยันอีเมล</Step>
+          <FlowStep number={2}>ห้องยังไม่ถูกกันไว้จนกว่าจะยืนยันอีเมล</FlowStep>
           <VerifyEmailStep
             purpose="booking"
             request={pending}
@@ -123,7 +118,7 @@ export function BookingFlow({
         <div hidden={pending !== null} className="space-y-4">
           {summary}
           <div className="rounded-2xl bg-surface p-5">
-            <Step number={1}>ไม่ต้องสมัครสมาชิก</Step>
+            <FlowStep number={1}>ไม่ต้องสมัครสมาชิก</FlowStep>
             <GuestBookingForm
               room={room}
               onRequested={setPending}

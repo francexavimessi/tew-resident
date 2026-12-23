@@ -3,22 +3,25 @@
 import { formatThaiDateTime } from '@tew-resident/shared/dates';
 import type { Confirmation } from '@tew-resident/shared/schemas/verification';
 import {
+  CalendarClock,
   CircleCheck,
   Clock,
   type LucideIcon,
-  MessageCircle,
   Paperclip,
   Pencil,
   SearchX,
 } from 'lucide-react';
-import Link from 'next/link';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { MyBookingsLink } from '@/components/booker/MyBookingsLink';
 import { readBookerItems } from '@/components/booker/read-items';
 import { ContactButtons } from '@/components/contact/ContactButtons';
-import { buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { BlockedNotice } from '@/components/verification/BlockedNotice';
 import type { ElsewhereOutcome } from '@/components/verification/use-verification-status';
+import { DirectVisitForm } from '@/components/visits/DirectVisitForm';
+import { VisitResult } from '@/components/visits/VisitResult';
 import { clearDraft } from '@/lib/booking-draft';
 import type { DormContact } from '@/lib/contact';
 import type { MoveInRange } from '@/lib/move-in';
@@ -27,12 +30,6 @@ import { waitText } from '@/lib/wait-text';
 import { AlternativeRooms } from './AlternativeRooms';
 import type { RoomToBook } from './booking-form';
 import { DirectBookingForm } from './DirectBookingForm';
-
-const MyBookingsLink = ({ children = 'ดูการจองของฉัน' }: { children?: ReactNode }) => (
-  <Link href="/my/bookings" className={buttonVariants()}>
-    {children}
-  </Link>
-);
 
 const sentTitle = (room: RoomToBook | null) =>
   room ? `ส่งคำขอจองห้อง ${room.number} แล้ว` : 'ส่งคำขอจองแล้ว';
@@ -86,26 +83,31 @@ export interface BookingResultProps {
   /** What was asked for. Null at /verify, where only the link is known. */
   room: RoomToBook | null;
   requiresSlip: boolean;
+  /** `features.visitsEnabled`, for /verify. */
+  visitsEnabled?: boolean;
   moveIn: MoveInRange;
   contact: DormContact;
 }
 
 /**
  * What became of a booking once the email is proven, one screen per outcome. Where it can go on, it
- * does so here with the session, without a new code. Outcomes of viewings have a plain screen (T30).
+ * does so here with the session, without a new code. The outcomes of viewings are in VisitResult.
  */
 export function BookingResult(props: BookingResultProps) {
   const [latest, setLatest] = useState({ confirmation: props.confirmation, room: props.room });
   const [chosen, setChosen] = useState<RoomToBook | null>(null);
+  const [isVisiting, setVisiting] = useState(false);
+  const [visit, setVisit] = useState<Confirmation | null>(null);
   const { confirmation, room } = latest;
   const { outcome, message, retryAfter, alternatives = [] } = confirmation;
   const { contact } = props;
 
   // These three can still be booked here, with what was typed. Otherwise nothing is kept.
   const goesOn = ['ROOM_NOT_AVAILABLE', 'DEPOSIT_SLIP_REQUIRED', 'VALIDATION'].includes(outcome);
+  const isOfVisit = ['VISIT_CREATED', 'ACTIVE_VISIT_EXISTS', 'SLOT_FULL'].includes(outcome);
   useEffect(() => {
-    if (!goesOn) clearDraft();
-  }, [goesOn]);
+    if (!goesOn && !isOfVisit) clearDraft();
+  }, [goesOn, isOfVisit]);
 
   const direct = (target: RoomToBook, requiresSlip = props.requiresSlip) => (
     <DirectBookingForm
@@ -136,23 +138,40 @@ export function BookingResult(props: BookingResultProps) {
       </Notice>
     );
   }
+  if (visit) return <VisitResult confirmation={visit} contact={contact} />;
+  if (isVisiting) {
+    return (
+      <Notice key="visit" icon={CalendarClock} title="นัดดูห้องอื่น" isResult>
+        <p>อีเมลยืนยันแล้ว ไม่ต้องใช้รหัสอีก เลือกห้องและรอบ แล้วกดนัดดูห้อง</p>
+        <DirectVisitForm contact={contact} onResult={setVisit} />
+      </Notice>
+    );
+  }
   switch (outcome) {
     case 'BOOKING_CREATED':
       return <Created room={room} bookingId={confirmation.bookingId} />;
     case 'ROOM_NOT_AVAILABLE':
       return refused(
         SearchX,
-        'ห้องนี้เพิ่งถูกจอง',
+        // The link does not say whether it was for a booking or a viewing: this fits both.
+        room ? 'ห้องนี้เพิ่งถูกจอง' : 'ห้องที่เลือกไม่ว่างแล้ว',
         <>
           <p>
             {alternatives.length > 0
-              ? 'เลือกห้องอื่นที่ยังว่างได้เลย ไม่ต้องยืนยันอีเมลใหม่'
+              ? 'เลือกจองห้องอื่นที่ยังว่างได้เลย ไม่ต้องยืนยันอีเมลใหม่'
               : 'ตอนนี้ไม่มีห้องว่างห้องอื่น ติดต่อหอพักเพื่อสอบถามห้องที่กำลังจะว่างได้'}
           </p>
           <AlternativeRooms rooms={alternatives} onChoose={setChosen} />
+          {room === null && props.visitsEnabled ? (
+            <Button type="button" variant="secondary" onClick={() => setVisiting(true)}>
+              นัดดูห้องอื่น
+            </Button>
+          ) : null}
           {alternatives.length > 0 ? null : <ContactButtons {...contact} />}
         </>,
-        'มีคนอื่นจองห้องนี้ก่อนที่คุณจะยืนยันอีเมล คำขอของคุณจึงยังไม่ได้จอง',
+        room
+          ? 'มีคนอื่นจองห้องนี้ก่อนที่คุณจะยืนยันอีเมล คำขอของคุณจึงยังไม่ได้จอง'
+          : 'ยืนยันอีเมลแล้ว แต่มีคนอื่นได้ห้องไปก่อน คำขอของคุณจึงยังไม่ถึงหอพัก',
       );
     case 'DEPOSIT_SLIP_REQUIRED':
       return refused(
@@ -183,35 +202,17 @@ export function BookingResult(props: BookingResultProps) {
         </>,
       );
     case 'CONTACT_BLOCKED':
-      return refused(
-        MessageCircle,
-        'กรุณาติดต่อหอพัก',
-        <ContactButtons {...contact} />,
-        'หอพักจะช่วยดำเนินการเรื่องนี้ให้โดยตรง',
-      );
-    case 'VISIT_CREATED':
-      return (
-        <Notice icon={CircleCheck} title="ส่งคำขอนัดดูห้องแล้ว" isResult>
-          <p>หอพักจะยืนยันนัดทางอีเมล ดูหรือยกเลิกนัดได้ที่หน้า “การจองของฉัน”</p>
-          <MyBookingsLink>ดูนัดของฉัน</MyBookingsLink>
-        </Notice>
-      );
+      return <BlockedNotice contact={contact} />;
     case 'EMAIL_VERIFIED':
       return (
         <Notice icon={CircleCheck} title="ยืนยันอีเมลแล้ว" isResult>
           <MyBookingsLink />
         </Notice>
       );
+    case 'VISIT_CREATED':
     case 'ACTIVE_VISIT_EXISTS':
     case 'SLOT_FULL':
-      return refused(
-        Clock,
-        'ยังไม่ได้นัดดูห้อง',
-        <>
-          <MyBookingsLink>ดูนัดของฉัน</MyBookingsLink>
-          <ContactButtons {...contact} />
-        </>,
-      );
+      return <VisitResult confirmation={confirmation} contact={contact} />;
   }
 }
 

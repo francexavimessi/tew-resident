@@ -17,6 +17,7 @@ export default async function VerifyPage() {
       <div className="mt-4 rounded-2xl bg-surface p-5">
         <ConfirmEmailLink
           requiresSlip={site?.features.requireDepositSlip ?? false}
+          visitsEnabled={site?.features.visitsEnabled ?? false}
           moveIn={moveInRange()}
           contact={dormContact(site)}
         />

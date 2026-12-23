@@ -73,6 +73,7 @@ export default async function RoomPage({ params }: Params) {
   const line = lineUrl(site?.lineId);
   const phone = site?.phone ?? null;
   const map = httpsUrl(site?.mapUrl);
+  const visitsEnabled = site?.features.visitsEnabled ?? false;
   const nearby = site?.nearbyPlaces ?? [];
 
   return (
@@ -128,6 +129,7 @@ export default async function RoomPage({ params }: Params) {
                 status={room.status}
                 phone={phone}
                 lineUrl={line}
+                visitsEnabled={visitsEnabled}
               />
             </div>
           </section>
@@ -176,7 +178,13 @@ export default async function RoomPage({ params }: Params) {
         </div>
       </div>
 
-      <StickyActionBar roomNumber={room.number} status={room.status} phone={phone} lineUrl={line} />
+      <StickyActionBar
+        roomNumber={room.number}
+        status={room.status}
+        phone={phone}
+        lineUrl={line}
+        visitsEnabled={visitsEnabled}
+      />
     </>
   );
 }

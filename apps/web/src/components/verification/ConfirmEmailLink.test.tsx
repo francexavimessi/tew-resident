@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api/error';
 import { readPending, savePending } from '@/lib/pending-request';
 import { CONTACT, REQUEST_ID } from '@/test/booker-fixtures';
+import { makeOptions } from '@/test/visit-fixtures';
 
 import { ConfirmEmailLink } from './ConfirmEmailLink';
 
@@ -101,6 +102,28 @@ describe('ConfirmEmailLink (/verify)', () => {
     render(page);
     expect(await screen.findByRole('heading', { name: 'เปิดลิงก์จากอีเมลอีกครั้ง' })).toBeVisible();
     expect(mocks.apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('goes on with another slot here, and forgets only the viewing that waited (AC-54)', async () => {
+    const waiting = { verificationId: REQUEST_ID, maskedEmail: 'x', codeSentAt: 1, subject: '' };
+    savePending('visit', waiting);
+    savePending('booking', waiting);
+    const { slots } = makeOptions();
+    mocks.apiRequest.mockImplementation((_: string, path: string) =>
+      Promise.resolve(
+        path.endsWith('confirm-link')
+          ? { outcome: 'SLOT_FULL', message: 'รอบนี้เต็มแล้ว กรุณาเลือกรอบอื่น', nextSlots: [slots[0]] }
+          : path.endsWith('visit-slots')
+            ? { slots }
+            : { floors: [], summary: { availableCount: 0, totalCount: 0 }, floorOptions: [] },
+      ),
+    );
+    open();
+    render(page);
+    expect(await screen.findByText('รอบนี้เต็มแล้ว กรุณาเลือกรอบอื่น')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /24 ธ\.ค\. 15:00/ })).toBeVisible();
+    expect(readPending('visit')).toBeNull();
+    expect(readPending('booking')).not.toBeNull();
   });
 
   it('says that a viewing was booked', async () => {

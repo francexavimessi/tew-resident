@@ -100,7 +100,18 @@ describe('TourLink', () => {
 
 describe('RoomActions (the price card beside the page from 1024px)', () => {
   it('offers booking, a call and LINE for an available room', () => {
-    render(<RoomActions roomNumber="301" status="AVAILABLE" phone="020000000" lineUrl={LINE} />);
+    render(
+      <RoomActions
+        roomNumber="301"
+        status="AVAILABLE"
+        phone="020000000"
+        lineUrl={LINE}
+        visitsEnabled
+      />,
+    );
+    const visit = screen.getByRole('link', { name: 'นัดดูห้อง' });
+    expect(visit).toHaveAttribute('href', '/visit?room=301');
+    expect(visit).not.toHaveClass('bg-cta');
     const book = screen.getByRole('link', { name: 'จองห้องนี้' });
     expect(book).toHaveAttribute('href', '/rooms/301/book');
     expect(book).toHaveClass('bg-cta');
@@ -116,8 +127,15 @@ describe('RoomActions (the price card beside the page from 1024px)', () => {
 
   it('has no booking button for a room that is not available, and is hidden on phones', () => {
     const { container } = render(
-      <RoomActions roomNumber="302" status="RESERVED" phone="020000000" lineUrl={null} />,
+      <RoomActions
+        roomNumber="302"
+        status="RESERVED"
+        phone="020000000"
+        lineUrl={null}
+        visitsEnabled
+      />,
     );
+    expect(screen.queryByRole('link', { name: 'นัดดูห้อง' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'จองห้องนี้' })).not.toBeInTheDocument();
     expect(screen.getByText('ห้องนี้จองไม่ได้ตอนนี้')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'ดูห้องว่างอื่น' })).toHaveAttribute(

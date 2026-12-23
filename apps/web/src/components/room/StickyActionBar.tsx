@@ -1,7 +1,7 @@
 import { MessageCircle, Phone } from 'lucide-react';
 import Link from 'next/link';
 
-import { bookHref } from '@/components/floor-plan/PublicRoomLink';
+import { bookHref, visitHref } from '@/components/floor-plan/PublicRoomLink';
 import { buttonVariants } from '@/components/ui/button';
 import type { RoomStatus } from '@/lib/api/public-types';
 import { telHref } from '@/lib/contact';
@@ -13,6 +13,8 @@ export interface StickyActionBarProps {
   phone: string | null;
   /** An https LINE URL (lineUrl() of the settings), or null. */
   lineUrl: string | null;
+  /** `features.visitsEnabled` */
+  visitsEnabled: boolean;
 }
 
 const iconLink =
@@ -20,12 +22,18 @@ const iconLink =
 
 /**
  * The room page's bar at the bottom of a phone screen (AC-42, spec A5): call, LINE and
- * "จองห้องนี้" for an available room only; otherwise a way to the rooms that are free. Hidden from
+ * "จองห้องนี้" for an available room only, with "นัดดูห้อง" while the dorm takes viewings (AC-57); otherwise a way to the rooms that are free. Hidden from
  * 1024px, where the price card beside the page has the same actions. It sits above the iPhone
  * home indicator (safe area); while it is on the page, globals.css pads the end of <body> by its
  * height, so the footer is never under it.
  */
-export function StickyActionBar({ roomNumber, status, phone, lineUrl }: StickyActionBarProps) {
+export function StickyActionBar({
+  roomNumber,
+  status,
+  phone,
+  lineUrl,
+  visitsEnabled,
+}: StickyActionBarProps) {
   const tel = telHref(phone);
   return (
     <div
@@ -54,13 +62,24 @@ export function StickyActionBar({ roomNumber, status, phone, lineUrl }: StickyAc
           </a>
         ) : null}
         {status === 'AVAILABLE' ? (
-          <Link
-            href={bookHref(roomNumber)}
-            prefetch={false}
-            className={cn(buttonVariants({ variant: 'cta' }), 'h-12 flex-1')}
-          >
-            จองห้องนี้
-          </Link>
+          <>
+            {visitsEnabled ? (
+              <Link
+                href={visitHref(roomNumber)}
+                prefetch={false}
+                className={cn(buttonVariants({ variant: 'secondary' }), 'h-12 flex-1 px-2')}
+              >
+                นัดดูห้อง
+              </Link>
+            ) : null}
+            <Link
+              href={bookHref(roomNumber)}
+              prefetch={false}
+              className={cn(buttonVariants({ variant: 'cta' }), 'h-12 flex-1 px-2')}
+            >
+              จองห้องนี้
+            </Link>
+          </>
         ) : (
           <Link
             href="/rooms?available=1"
