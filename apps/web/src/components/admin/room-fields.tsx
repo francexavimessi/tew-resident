@@ -13,10 +13,16 @@ import { TagPicker } from './TagPicker';
 
 /** The fields that one new room and many new rooms have in common, typed by a person. */
 
-/** Baht as people write them ("4,500"), as satang. The messages speak of baht, never of satang. */
-export function bahtSchema(minSatang: number, maxSatang: number) {
+/**
+ * Baht as people write them ("4,500"), as satang. The messages speak of baht, never of satang.
+ * Whole baht only, unless `hasSatang`: then two decimals are fine ("7.50").
+ */
+export function bahtSchema(minSatang: number, maxSatang: number, { hasSatang = false } = {}) {
   const digits = (satang: number) => formatBaht(satang).replace(' บาท', '');
-  const message = `ต้องเป็นจำนวนบาทเต็ม ${digits(minSatang)}–${formatBaht(maxSatang)}`;
+  const range = `${digits(minSatang)}–${formatBaht(maxSatang)}`;
+  const message = hasSatang
+    ? `ต้องเป็นจำนวนเงิน ${range} ทศนิยมไม่เกิน 2 ตำแหน่ง`
+    : `ต้องเป็นจำนวนบาทเต็ม ${range}`;
   return z.string({ error: message }).transform((typed, context) => {
     let satang = Number.NaN;
     try {
@@ -24,13 +30,15 @@ export function bahtSchema(minSatang: number, maxSatang: number) {
     } catch {
       // Not an amount: refused below, like one out of range.
     }
-    if (satang >= minSatang && satang <= maxSatang && satang % 100 === 0) return satang;
+    if (satang >= minSatang && satang <= maxSatang && (hasSatang || satang % 100 === 0)) {
+      return satang;
+    }
     context.addIssue({ code: 'custom', message });
     return z.NEVER;
   });
 }
 
-/** Satang of a whole-baht price, as the person would type it. */
+/** Satang as the person would type them in baht. */
 export const bahtText = (satang: number): string =>
   formatBaht(satang).replace(' บาท', '').replaceAll(',', '');
 

@@ -17,7 +17,8 @@ for (const name of ['pushState', 'replaceState'] as const) {
 window.addEventListener('popstate', tell);
 
 export const refresh = vi.fn();
-export const useRouter = () => ({ refresh });
+export const push = vi.fn((href: string) => window.history.pushState(null, '', href));
+export const useRouter = () => ({ refresh, push });
 export function useSearchParams(): URLSearchParams {
   const search = useSyncExternalStore(
     (listener) => {

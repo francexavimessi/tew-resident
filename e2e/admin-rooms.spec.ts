@@ -107,6 +107,8 @@ test('the back office is for admins only, and says noindex (AC-8, AC-35)', async
     '/admin/bookings',
     '/admin/residents',
     '/admin/blocklist',
+    '/admin/settings',
+    '/admin/users',
   ]) {
     expect((await page.goto(path))?.status(), path).toBe(200);
     await expect(page.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);

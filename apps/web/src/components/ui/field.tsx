@@ -241,6 +241,41 @@ export function RadioField({
   );
 }
 
+export interface SwitchFieldProps {
+  name: string;
+  label: string;
+  /** What it does. */
+  hint?: ReactNode;
+  /** Uncontrolled; else `checked` with `onChange`. */
+  defaultChecked?: boolean;
+  checked?: boolean;
+  onChange?: (isOn: boolean) => void;
+}
+
+/** Something that is on or off. In a form: `switchedOn` reads it. */
+export function SwitchField({ label, hint, onChange, ...input }: SwitchFieldProps) {
+  const id = useId();
+  return (
+    <div className="rounded-xl border border-control-border bg-surface px-3 py-2.5 has-checked:border-primary has-checked:bg-primary-tint">
+      <label className="flex min-h-6 items-center gap-2.5 font-semibold text-ink">
+        <input
+          type="checkbox"
+          {...input}
+          onChange={(event) => onChange?.(event.target.checked)}
+          aria-describedby={hint ? id : undefined}
+          className="size-6 shrink-0 accent-primary"
+        />
+        {label}
+      </label>
+      {hint ? (
+        <div id={id} className="mt-1 space-y-1 text-sm text-ink">
+          {hint}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export const EmailField = (props: Omit<TextFieldProps, 'type'>) => (
   <TextField type="email" inputMode="email" autoCapitalize="none" spellCheck={false} {...props} />
 );

@@ -44,6 +44,10 @@ export interface ApiForm {
   isSending: boolean;
   /** False in the server's HTML, until JavaScript runs. */
   isReady: boolean;
+  /** Takes the messages away, when what they are about is gone. */
+  clear: () => void;
+  /** Does something else than `send` as if the form was submitted: busy meanwhile, errors shown. */
+  run: (work: () => Promise<unknown>) => void;
 }
 
 interface Failure {
@@ -108,10 +112,14 @@ export function useApiForm<Schema extends z.ZodType>({
       setFailure({ errors: messagesOf(parsed.error), error: null });
       return;
     }
+    await perform(form, () => send(parsed.data));
+  }
+
+  async function perform(form: HTMLFormElement, work: () => Promise<unknown>) {
     setFailure(NO_FAILURE);
     setSending(true);
     try {
-      await send(parsed.data);
+      await work();
     } catch (error) {
       const isAnswer = error instanceof ApiError;
       setFailure(toFailure(isAnswer ? error : readApiError(500, undefined), form));
@@ -122,14 +130,19 @@ export function useApiForm<Schema extends z.ZodType>({
     }
   }
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function once(work: () => Promise<void>) {
     // A ref, not the state: two presses can come before the next render.
     if (isBusy.current) return;
     isBusy.current = true;
-    void submit(event.currentTarget).finally(() => {
+    void work().finally(() => {
       isBusy.current = false;
     });
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    once(() => submit(form));
   }
 
   return {
@@ -137,5 +150,10 @@ export function useApiForm<Schema extends z.ZodType>({
     ...failure,
     isSending,
     isReady,
+    clear: () => setFailure(NO_FAILURE),
+    run: (work) => {
+      const form = ref.current;
+      if (form) once(() => perform(form, work));
+    },
   };
 }

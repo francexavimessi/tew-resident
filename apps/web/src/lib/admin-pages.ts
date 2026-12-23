@@ -38,8 +38,8 @@ export const ADMIN_SECTIONS: readonly (AdminPage & { icon: LucideIcon })[] = [
   { href: '/admin/bills', label: 'บิล', icon: ReceiptText, isReady: false },
   { href: '/admin/maintenance', label: 'งานซ่อม', icon: Wrench, isReady: false },
   { href: '/admin/announcements', label: 'ประกาศ', icon: Megaphone, isReady: false },
-  { href: '/admin/settings', label: 'ตั้งค่า', icon: Settings, isReady: false },
-  { href: '/admin/users', label: 'ผู้ใช้', icon: UserCog, isReady: false },
+  { href: '/admin/settings', label: 'ตั้งค่า', icon: Settings, isReady: true },
+  { href: '/admin/users', label: 'ผู้ใช้', icon: UserCog, isReady: true },
 ];
 
 export const ROOM_TYPES_PAGE: AdminPage = {

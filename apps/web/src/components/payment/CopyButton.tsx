@@ -13,9 +13,11 @@ export interface CopyButtonProps {
   value: string;
   /** What it is, after "คัดลอก": "เลขบัญชี". */
   what: string;
+  /** What to press to copy it by hand, after "กดค้างที่". */
+  where?: string;
 }
 
-export function CopyButton({ value, what }: CopyButtonProps) {
+export function CopyButton({ value, what, where = 'ตัวเลข' }: CopyButtonProps) {
   const [result, setResult] = useState<'copied' | 'failed' | null>(null);
   useEffect(() => {
     if (result !== 'copied') return;
@@ -37,7 +39,7 @@ export function CopyButton({ value, what }: CopyButtonProps) {
       </Button>
       <span role="status" className="text-sm font-semibold text-ink">
         {result === 'copied' ? 'คัดลอกแล้ว' : null}
-        {result === 'failed' ? 'คัดลอกให้ไม่ได้ กดค้างที่ตัวเลขเพื่อเลือกแล้วคัดลอกเอง' : null}
+        {result === 'failed' ? `คัดลอกให้ไม่ได้ กดค้างที่${where}เพื่อเลือกแล้วคัดลอกเอง` : null}
       </span>
     </div>
   );

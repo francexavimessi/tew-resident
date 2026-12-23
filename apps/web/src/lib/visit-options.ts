@@ -60,7 +60,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 export const slotTime = (startsAt: string): string => clock.format(new Date(startsAt));
 
 // Our own names: those of Intl can differ between the server and a phone.
-const WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+export const WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const weekday = (day: string) => WEEKDAYS[weekdayOf(day)] ?? '';
 
 /** "24 ธ.ค.": the days on offer are near, so the year says nothing. */

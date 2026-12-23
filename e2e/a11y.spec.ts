@@ -605,3 +605,108 @@ test.describe('the viewings of the back office', () => {
     });
   }
 });
+
+test.describe('the settings and accounts of the back office', () => {
+  const PREFIX = 'a11y-set';
+  let account: Credentials;
+  let admin: APIRequestContext;
+  test.beforeAll(async () => {
+    account = createAdmin(PREFIX);
+    admin = await signedInClient(account);
+  });
+  test.afterAll(() => admin.dispose());
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`have no serious or critical axe violation at ${viewport.width}px`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      await openAs(page, account, '/admin/settings');
+      const main = page.getByRole('main');
+      const dialog = page.getByRole('dialog');
+      const press = (name: string | RegExp) => main.getByRole('button', { name }).first().click();
+      const pressIn = (name: string | RegExp) =>
+        dialog.getByRole('button', { name }).first().click();
+
+      // Nothing is saved here.
+      const tabs = main.getByRole('navigation', { name: 'หมวดการตั้งค่า' }).getByRole('link');
+      const count = await tabs.count();
+      expect(count).toBe(10);
+      for (let index = 0; index < count; index += 1) {
+        await tabs.nth(index).click();
+        await expect(tabs.nth(index)).toHaveAttribute('aria-current', 'page');
+        await check(page);
+        const add = main.getByRole('button', {
+          name: /^เพิ่ม(สถานที่|ค่าแรกเข้า|จุดเด่น|สิ่งอำนวย)/,
+        });
+        if ((await add.count()) === 0) continue;
+        await add.click();
+        await pressIn('บันทึก');
+        await expect(dialog.locator('[aria-invalid="true"]').first()).toBeVisible();
+        await check(page);
+        await page.keyboard.press('Escape');
+        const edit = main.getByRole('button', { name: /^แก้ไข / });
+        if ((await edit.count()) === 0) continue;
+        await edit.first().click();
+        await pressIn(/^(ลบ|เลิกใช้)/);
+        await check(page);
+        await page.keyboard.press('Escape');
+      }
+
+      // Unsaved, wrong, and asked before it is saved or left.
+      await page.goto('/admin/settings?tab=payment');
+      const number = main.getByRole('textbox', { name: /^เลขบัญชี/ });
+      await number.fill('12');
+      await press('บันทึกบัญชีรับโอน');
+      await expect(number).toHaveAttribute('aria-invalid', 'true');
+      await check(page);
+      await number.fill('000-1-23456-7');
+      await main.getByRole('textbox', { name: /^ธนาคาร/ }).fill('ธนาคารทดสอบ');
+      await main.getByRole('textbox', { name: /^ชื่อบัญชี/ }).fill('หอพักทดสอบ');
+      await press('บันทึกบัญชีรับโอน');
+      await expect(dialog).toBeVisible();
+      await check(page);
+      await pressIn('กลับไปแก้');
+      await page.keyboard.press('Escape');
+      await main.getByRole('link', { name: /^ตารางรับนัด/ }).click();
+      await press('เพิ่มช่วงเวลา');
+      await press('เพิ่มวันหยุด');
+      await press('บันทึกตารางรับนัด');
+      await check(page);
+      await main.getByRole('button', { name: 'ยกเลิกการแก้ไข' }).click();
+      await main.getByRole('link', { name: /^การรับชำระ/ }).click();
+      await main.getByRole('button', { name: 'ยกเลิกการแก้ไข' }).click();
+
+      const resident = await checkIn(admin, PREFIX);
+      try {
+        await page.goto(`/admin/users?q=${encodeURIComponent(resident.email)}`);
+        await check(page);
+        await press(resident.fullName);
+        await check(page);
+        await pressIn('แก้ไขข้อมูล');
+        await check(page);
+        await pressIn('กลับ');
+        await pressIn('รีเซ็ตรหัสผ่าน');
+        await check(page);
+        await pressIn('รีเซ็ตรหัสผ่าน');
+        await expect(dialog.locator('[translate="no"]')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await check(page);
+        await pressIn('ส่งให้แล้ว ปิดหน้าต่าง');
+      } finally {
+        await checkOut(admin, resident);
+      }
+      await page.goto(`/admin/users?q=${encodeURIComponent(account.email)}`);
+      await main.getByRole('list', { name: 'ผู้ใช้' }).getByRole('button').click();
+      await check(page);
+      await page.keyboard.press('Escape');
+      await press('เพิ่มผู้ดูแล');
+      await pressIn('สร้างบัญชีผู้ดูแล');
+      await check(page);
+      await page.goto('/admin/users?q=nobody');
+      await check(page);
+    });
+  }
+});
