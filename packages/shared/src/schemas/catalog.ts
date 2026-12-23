@@ -7,6 +7,7 @@ import {
   clearable,
   idSchema,
   lineSchema,
+  wholeBahtSchema,
   wholeNumberSchema,
 } from './fields';
 import { codeSchema, restoreSchema } from './room-types';
@@ -49,10 +50,7 @@ export const MAX_FEE_SATANG = 10_000_000;
 const feeFields = {
   label: lineSchema(100),
   /** Whole baht, so a multiple of 100. */
-  amountSatang: wholeNumberSchema(0, MAX_FEE_SATANG, 'สตางค์').refine(
-    (satang) => satang % 100 === 0,
-    'ต้องเป็นจำนวนบาทเต็ม ไม่มีสตางค์',
-  ),
+  amountSatang: wholeBahtSchema(0, MAX_FEE_SATANG),
   /** Null: every room type. */
   roomTypeId: idSchema.nullable(),
 };

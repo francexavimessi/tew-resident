@@ -42,6 +42,7 @@ describe('/api/admin/room-types (AC-30)', () => {
       tourUrl: 'https://tour.example.com/air%2024',
       amenityIds: [wifi.id, bed.id],
       floorPlan: null,
+      photos: [],
       archived: false,
       roomCount: 0,
     });

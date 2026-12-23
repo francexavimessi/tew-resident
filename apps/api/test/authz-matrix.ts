@@ -25,7 +25,9 @@ import {
   type Booking,
   createAmenity,
   createBooking,
+  createFloor,
   createOutboxEvent,
+  createPhoto,
   createRoom,
   createRoomTag,
   createRoomType,
@@ -211,6 +213,16 @@ async function slipOf(world: World, booking: Booking): Promise<string> {
 const ownBooking = ({ booking }: World) => ({ params: { id: booking.id } });
 const approvedBooking = async ({ db }: World) => ({
   params: { id: (await createBooking(db, { status: 'APPROVED' })).id },
+});
+
+const ownRoom = ({ room }: World) => ({ params: { id: room.id } });
+const unusedRoom = async ({ db }: World) => ({ params: { id: (await createRoom(db)).id } });
+const emptyFloor = async ({ db }: World) => ({ params: { id: (await createFloor(db)).id } });
+const photoOf = async ({ db, room }: World) => ({
+  params: { photoId: (await createPhoto(db, { roomId: room.id })).id },
+});
+const roomOf = ({ room }: World) => ({
+  ...{ roomTypeId: room.roomTypeId, sizeSqm: 24, rentSatang: 450_000, depositSatang: 0 },
 });
 
 export const MATRIX: MatrixRow[] = [
@@ -474,6 +486,100 @@ export const MATRIX: MatrixRow[] = [
       ),
     { added: { name: 'ตลาด', category: 'food' }, change: { distanceM: 100 } },
   ),
+
+  // Back office: floors and rooms
+  { route: 'GET /api/admin/dashboard', ...forAdmins(200) },
+  { route: 'GET /api/admin/floor-plan', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/floors',
+    ...forAdmins(201),
+    request: () => ({ payload: { number: 900 } }),
+  },
+  {
+    route: 'PATCH /api/admin/floors/:id',
+    ...forAdmins(200),
+    request: async (world) => ({ ...(await emptyFloor(world)), payload: { label: 'ชั้นใหม่' } }),
+  },
+  { route: 'DELETE /api/admin/floors/:id', ...forAdmins(200), request: emptyFloor },
+  {
+    route: 'POST /api/admin/floors/remove',
+    ...forAdmins(200),
+    request: async (world) => ({ payload: { floorIds: [(await emptyFloor(world)).params.id] } }),
+  },
+  {
+    route: 'POST /api/admin/floors/:id/restore',
+    ...forAdmins(200),
+    request: async ({ db }) => ({
+      params: { id: (await createFloor(db, { archivedAt: new Date() })).id },
+    }),
+  },
+  {
+    route: 'POST /api/admin/floors/:id/rooms/generate',
+    ...forAdmins(201),
+    request: async (world) => ({
+      ...(await emptyFloor(world)),
+      payload: { from: 1, to: 2, template: 'NEW-{n}', ...roomOf(world) },
+    }),
+  },
+  {
+    route: 'POST /api/admin/rooms',
+    ...forAdmins(201),
+    request: (world) => ({
+      payload: { floorId: world.room.floorId, number: 'NEW-9', ...roomOf(world) },
+    }),
+  },
+  { route: 'GET /api/admin/rooms/archived', ...forAdmins(200) },
+  { route: 'GET /api/admin/rooms/:id', ...forAdmins(200), request: ownRoom },
+  {
+    route: 'PATCH /api/admin/rooms/:id',
+    ...forAdmins(200),
+    request: (world) => ({ ...ownRoom(world), payload: { sizeSqm: 30 } }),
+  },
+  { route: 'DELETE /api/admin/rooms/:id', ...forAdmins(200), request: unusedRoom },
+  {
+    route: 'POST /api/admin/rooms/remove',
+    ...forAdmins(200),
+    request: async (world) => ({ payload: { roomIds: [(await unusedRoom(world)).params.id] } }),
+  },
+  { route: 'POST /api/admin/rooms/:id/restore', ...forAdmins(200), request: ownRoom },
+  {
+    route: 'PUT /api/admin/rooms/:id/maintenance',
+    ...forAdmins(200),
+    request: async (world) => ({ ...(await unusedRoom(world)), payload: { on: true } }),
+  },
+  ...(['rooms', 'room-types'] as const).flatMap((owner): MatrixRow[] => {
+    const own = ({ room }: World) => ({
+      params: { id: owner === 'rooms' ? room.id : room.roomTypeId },
+    });
+    return [
+      {
+        route: `POST /api/admin/${owner}/:id/photos`,
+        ...forAdmins(201),
+        request: async (world) => ({ ...own(world), ...(await picture()) }),
+      },
+      {
+        route: `PUT /api/admin/${owner}/:id/photos/order`,
+        ...forAdmins(200),
+        request: (world) => ({ ...own(world), payload: { photoIds: [] } }),
+      },
+    ];
+  }),
+  {
+    route: 'PATCH /api/admin/photos/:photoId',
+    ...forAdmins(200),
+    request: async (world) => ({ ...(await photoOf(world)), payload: { caption: 'ก' } }),
+  },
+  { route: 'DELETE /api/admin/photos/:photoId', ...forAdmins(200), request: photoOf },
+  {
+    route: 'PUT /api/admin/room-types/:id/floor-plan',
+    ...forAdmins(200),
+    request: async ({ room }) => ({ params: { id: room.roomTypeId }, ...(await picture()) }),
+  },
+  {
+    route: 'DELETE /api/admin/room-types/:id/floor-plan',
+    ...forAdmins(200),
+    request: ({ room }) => ({ params: { id: room.roomTypeId } }),
+  },
 
   // Back office: accounts
   { route: 'GET /api/admin/users', ...forAdmins(200) },

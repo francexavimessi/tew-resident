@@ -1,7 +1,7 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { Transaction } from './client';
-import { users } from './schema';
+import { floors, users } from './schema';
 
 /**
  * The one order in which transactions lock what they share. Skip what you do not need, but never
@@ -10,15 +10,23 @@ import { users } from './schema';
  *   1. the row of the verification request     verification/service.ts
  *   2. the email                               lockEmail
  *   3. the visit slot, then the visit          T23
- *   4. the room, by id if there are several    lockRoom (room-lock.ts)
- *   5. bookings and tenancies, bookings by id  the guarded UPDATE, expire.ts
- *   6. accounts: admins by id, then residents  lockActingAdmin, tenancies/account.ts, users/service.ts
+ *   4. the floor, by id if there are several   lockFloors, keepLiveFloor
+ *   5. the room, by id if there are several    lockRoom (room-lock.ts), rooms/removal.ts
+ *   6. bookings and tenancies, bookings by id  the guarded UPDATE, expire.ts
+ *   7. the room type, then tags by id, then    rooms/choices.ts, catalog/choose-amenities.ts,
+ *      amenities by id                         rooms/photos.service.ts
+ *   8. accounts: admins by id, then residents  lockActingAdmin, tenancies/account.ts, users/service.ts
  *
- * 4: whoever changes a booking, a tenancy or the maintenance flag holds the room. The one exception
+ * 4: whoever removes or restores a floor locks it FOR UPDATE; whoever puts a room on it keeps it
+ * there with KEY SHARE. So a room that comes to a floor is either seen by the removal, or finds the
+ * floor gone. Taking a room off a floor needs no lock: the removal checks the floor of every room
+ * again once it has the room.
+ *
+ * 5: whoever changes a booking, a tenancy or the maintenance flag holds the room. The one exception
  * is an ended hold (expire.ts), which can be of another room: there the booking row itself, and a
  * condition on its status in every UPDATE, keep the two apart.
  *
- * 6: every audit row refers to the admin who acts, and that reference locks the admin's row a
+ * 8: every audit row refers to the admin who acts, and that reference locks the admin's row a
  * little (KEY SHARE). Closing an account locks all admins and then the account. So a transaction
  * that locks somebody else's account locks the acting admin first.
  */
@@ -32,7 +40,30 @@ export async function lockEmail(tx: Transaction, email: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
 }
 
-/** Before the account of somebody else (6). Keeps the admin from being closed, not from acting. */
+/** Before the account of somebody else (8). Keeps the admin from being closed, not from acting. */
 export async function lockActingAdmin(tx: Transaction, adminId: string): Promise<void> {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, adminId)).for('key share');
+}
+
+/** These floors, archived ones too, for whoever removes or restores them (4). */
+export async function lockFloors(tx: Transaction, ids: readonly string[]) {
+  return tx
+    .select()
+    .from(floors)
+    .where(inArray(floors.id, [...ids]))
+    .orderBy(asc(floors.id))
+    .for('update');
+}
+
+/**
+ * The floor a room is to be on, if it is there and not archived. It stays so until `tx` ends (4):
+ * the foreign key alone would also accept an archived floor.
+ */
+export async function keepLiveFloor(tx: Transaction, id: string) {
+  const [floor] = await tx
+    .select()
+    .from(floors)
+    .where(and(eq(floors.id, id), isNull(floors.archivedAt)))
+    .for('key share');
+  return floor;
 }

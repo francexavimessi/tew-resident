@@ -13,6 +13,7 @@ import { PUBLIC_FILE_KINDS } from '../../storage/uploads';
 import { type AuditEntry, recordAudit, fieldsOf } from '../audit/log';
 import { atEnd, lockList, reorderList } from '../catalog/admin-list';
 import type { FileRow, FilesService } from '../files/service';
+import { createWithUpload, deleteFileRow } from '../files/with-upload';
 import { mediaSrc } from '../public/gallery';
 import { privateFileUrl } from './payment-info';
 
@@ -155,30 +156,7 @@ export function createSettingsService({
   const settingsChanged = (tx: Transaction, adminId: string, fields: string[]) =>
     audit(tx, adminId, { action: 'SETTINGS_UPDATED', entity: 'settings', data: { fields } });
 
-  /**
-   * Stores an upload and then runs the transaction that refers to it. Pictures take seconds to
-   * process, so this happens before the transaction. If that fails, the file is removed again; if
-   * it was committed after all, deleting the row only clears the reference (ON DELETE SET NULL).
-   */
-  async function withUpload(
-    upload: Parameters<FilesService['upload']>[0],
-    run: (tx: Transaction, file: FileRow) => Promise<void>,
-  ): Promise<void> {
-    const file = await storedFiles.upload(upload);
-    try {
-      await db.transaction((tx) => run(tx, file));
-    } catch (error) {
-      // The first error is the one to report; housekeeping (T24) finds what is left.
-      await storedFiles.deleteFile(file.id).catch(() => false);
-      throw error;
-    }
-  }
-
-  /** Deletes the row now; the caller removes what is stored after the commit. */
-  const deleteFileRow = async (tx: Transaction, fileId: string) =>
-    (
-      await tx.delete(files).where(eq(files.id, fileId)).returning({ storageKey: files.storageKey })
-    )[0];
+  const withUpload = createWithUpload(db, storedFiles);
 
   return {
     read: () => readSettings(db, isMailConfigured),

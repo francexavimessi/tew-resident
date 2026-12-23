@@ -31,14 +31,17 @@ import { confirmBooking } from './modules/bookings/confirm';
 import { publicBookingRoutes } from './modules/bookings/public-routes';
 import { catalogRoutes } from './modules/catalog/routes';
 import { blocklistRoutes } from './modules/contacts/routes';
+import { dashboardRoutes } from './modules/dashboard/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
 import { resolveSessions } from './modules/files/access';
 import { filesRoutes } from './modules/files/routes';
 import { createFilesService } from './modules/files/service';
+import { floorsRoutes } from './modules/floors/routes';
 import { healthRoutes, type HealthRoutesOptions } from './modules/health/routes';
 import { notificationsRoutes } from './modules/notifications/routes';
 import { publicRoutes } from './modules/public/routes';
 import { roomTypesRoutes } from './modules/room-types/routes';
+import { roomsRoutes } from './modules/rooms/routes';
 import { settingsRoutes } from './modules/settings/routes';
 import { tenanciesRoutes } from './modules/tenancies/routes';
 import { usersRoutes } from './modules/users/routes';
@@ -192,6 +195,9 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
     void app.register(settingsRoutes, { db, files, mailer, hmacKey: env.AUTH_HMAC_KEY });
     void app.register(roomTypesRoutes, { db, files });
     void app.register(catalogRoutes, { db });
+    void app.register(floorsRoutes, { db, files });
+    void app.register(roomsRoutes, { db, files });
+    void app.register(dashboardRoutes, { db });
     void app.register(usersRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
     void app.register(notificationsRoutes, { db });
   }

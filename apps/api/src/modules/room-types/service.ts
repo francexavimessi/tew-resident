@@ -4,18 +4,20 @@ import type {
   RoomType,
   RoomTypeChanges,
 } from '@tew-resident/shared/schemas/room-types';
-import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import type { Database, Queryable, Transaction } from '../../db/client';
 import { amenities, files, photos, roomTypeAmenities, roomTypes, rooms } from '../../db/schema';
-import { DomainError, GENERIC_MESSAGES } from '../../http/errors';
 import { PUBLIC_FILE_KINDS } from '../../storage/uploads';
 import { type AdminList, createAdminList, type Removed } from '../catalog/admin-list';
+import { chooseAmenities } from '../catalog/choose-amenities';
 import { duplicateCode } from '../catalog/duplicate-code';
 import type { FilesService } from '../files/service';
 import { mediaSrc } from '../public/gallery';
+import { photosByOwner } from '../rooms/photo-list';
 
-async function readRoomTypes(db: Queryable, id?: string): Promise<RoomType[]> {
+/** All types in their order, or the one with this id. */
+export async function readRoomTypes(db: Queryable, id?: string): Promise<RoomType[]> {
   const rows = await db
     .select({
       id: roomTypes.id,
@@ -40,34 +42,25 @@ async function readRoomTypes(db: Queryable, id?: string): Promise<RoomType[]> {
     )
     .where(id === undefined ? undefined : eq(roomTypes.id, id))
     .orderBy(asc(roomTypes.sortOrder), asc(roomTypes.code));
+  const photoLists = await photosByOwner(db, { roomTypeIds: rows.map((type) => type.id) });
   return rows.map(({ floorPlanId, ...type }) => ({
     ...type,
+    photos: photoLists.get(type.id) ?? [],
     floorPlan:
       floorPlanId === null ? null : { src: mediaSrc(floorPlanId), alt: floorPlanAlt(type.name) },
   }));
 }
 
-/**
- * Gives a type exactly these amenities. The amenities it has and gets are locked first, in one
- * order, so it cannot deadlock with somebody deleting one of them.
- */
+/** Gives a type exactly these amenities. */
 async function setAmenities(tx: Transaction, roomTypeId: string, ids: readonly string[]) {
-  const current = tx
-    .select({ id: roomTypeAmenities.amenityId })
-    .from(roomTypeAmenities)
-    .where(eq(roomTypeAmenities.roomTypeId, roomTypeId));
-  const locked = await tx
-    .select({ id: amenities.id })
-    .from(amenities)
-    .where(or(inArray(amenities.id, [...ids]), inArray(amenities.id, current)))
-    .orderBy(asc(amenities.id))
-    .for('key share');
-  const known = new Set(locked.map(({ id }) => id));
-  if (ids.some((id) => !known.has(id))) {
-    throw new DomainError('VALIDATION', GENERIC_MESSAGES.VALIDATION, {
-      fields: { amenityIds: 'มีสิ่งอำนวยความสะดวกที่ถูกลบไปแล้ว กรุณาเลือกใหม่' },
-    });
-  }
+  await chooseAmenities(
+    tx,
+    ids,
+    tx
+      .select({ id: roomTypeAmenities.amenityId })
+      .from(roomTypeAmenities)
+      .where(eq(roomTypeAmenities.roomTypeId, roomTypeId)),
+  );
   await tx.delete(roomTypeAmenities).where(eq(roomTypeAmenities.roomTypeId, roomTypeId));
   if (ids.length > 0) {
     await tx.insert(roomTypeAmenities).values(ids.map((amenityId) => ({ roomTypeId, amenityId })));

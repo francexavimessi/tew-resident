@@ -36,6 +36,13 @@ export async function lockList(tx: Transaction, table: ListTable): Promise<void>
 export const atEnd = (table: ListTable): SQL<number> =>
   sql<number>`(SELECT coalesce(max(sort_order) + 1, 0) FROM ${table})`;
 
+/** Throws LIST_CHANGED unless `ids`, in any order, are exactly these items. */
+export function assertWholeList(items: readonly { id: string }[], ids: readonly string[]): void {
+  const wanted = new Set(ids);
+  if (wanted.size === items.length && items.every(({ id }) => wanted.has(id))) return;
+  throw new DomainError('LIST_CHANGED', 'รายการมีการเปลี่ยนแปลง กรุณาโหลดหน้านี้ใหม่แล้วจัดลำดับอีกครั้ง');
+}
+
 /** Puts the whole list in this order. 409 LIST_CHANGED unless `ids` are exactly its items. */
 export async function reorderList(
   tx: Transaction,
@@ -43,11 +50,7 @@ export async function reorderList(
   ids: readonly string[],
 ): Promise<void> {
   await lockList(tx, table);
-  const items = await tx.select({ id: table.id }).from(table);
-  const wanted = new Set(ids);
-  if (wanted.size !== items.length || items.some(({ id }) => !wanted.has(id))) {
-    throw new DomainError('LIST_CHANGED', 'รายการมีการเปลี่ยนแปลง กรุณาโหลดหน้านี้ใหม่แล้วจัดลำดับอีกครั้ง');
-  }
+  assertWholeList(await tx.select({ id: table.id }).from(table), ids);
   await tx.execute(sql`
     UPDATE ${table} AS item SET sort_order = wanted.position - 1, updated_at = now()
     FROM unnest(${sql.param([...ids])}::uuid[]) WITH ORDINALITY AS wanted (id, position)

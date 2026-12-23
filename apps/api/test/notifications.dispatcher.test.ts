@@ -80,8 +80,12 @@ async function deliveries(): Promise<Record<string, typeof notificationDeliverie
   return Object.fromEntries(rows.map((row) => [row.channel, row]));
 }
 
-/** Makes every waiting retry due, as if its time had come. */
-const skipBackoff = () => t.db.update(notificationDeliveries).set({ nextAttemptAt: sql`now()` });
+/**
+ * Makes every waiting retry due, as if its time had come. A second ago, not now: the clock of the
+ * database can step back by some milliseconds.
+ */
+const skipBackoff = () =>
+  t.db.update(notificationDeliveries).set({ nextAttemptAt: sql`now() - interval '1 second'` });
 
 /** All text of the tables that must stay free of secrets and personal data. */
 async function outboxText(): Promise<string> {
@@ -346,7 +350,7 @@ describe('several dispatchers', () => {
     await runOnce();
     await t.db
       .update(notificationDeliveries)
-      .set({ attempts: MAX_ATTEMPTS, nextAttemptAt: sql`now()` });
+      .set({ attempts: MAX_ATTEMPTS, nextAttemptAt: sql`now() - interval '1 second'` });
     mail.failWith(undefined);
     expect(await runOnce()).toMatchObject({ sent: 0, failed: 1 });
     expect((await deliveries())['email-booker']?.status).toBe('FAILED');

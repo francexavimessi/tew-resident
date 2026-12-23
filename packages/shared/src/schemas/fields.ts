@@ -69,6 +69,13 @@ export function wholeNumberSchema(min: number, max: number, unit = '') {
   return z.int({ error: message }).min(min, message).max(max, message);
 }
 
+/** Whole baht as satang, so a multiple of 100. */
+export const wholeBahtSchema = (min: number, max: number) =>
+  wholeNumberSchema(min, max, 'สตางค์').refine(
+    (satang) => satang % 100 === 0,
+    'ต้องเป็นจำนวนบาทเต็ม ไม่มีสตางค์',
+  );
+
 export const switchSchema = z.boolean({ error: 'กรุณาเลือกเปิดหรือปิด' });
 
 const objectError: z.core.$ZodErrorMap = (issue) =>

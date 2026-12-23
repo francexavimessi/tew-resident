@@ -1,4 +1,4 @@
-import { type SQL, sql } from 'drizzle-orm';
+import { inArray, type SQL, sql } from 'drizzle-orm';
 
 import { currentTime } from '../../db/clock';
 import type { Transaction } from '../../db/client';
@@ -66,3 +66,9 @@ export const expireHoldsInTheWay = (
       : sql`(${bookings.roomId} = ${roomId} OR lower(${bookings.contactEmail}) = ${email})`,
     sql`FOR UPDATE`,
   );
+
+/** The same for rooms that are to be removed. Lock the rooms first. */
+export const expireHoldsOfRooms = (
+  tx: Transaction,
+  roomIds: readonly string[],
+): Promise<string[]> => expire(tx, sql`${inArray(bookings.roomId, [...roomIds])}`, sql`FOR UPDATE`);

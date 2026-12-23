@@ -9,6 +9,7 @@ import {
   lineSchema,
   textSchema,
 } from './fields';
+import { adminPhotosSchema } from './photos';
 import { mediaRefSchema } from './public';
 
 /** Contract of `/api/admin/room-types*` (AC-30, T19). */
@@ -59,6 +60,8 @@ export const roomTypeSchema = z
     tourUrl: z.string().nullable(),
     amenityIds: z.array(z.uuid()),
     floorPlan: mediaRefSchema.nullable(),
+    /** Shared by every room of the type (AC-40). */
+    photos: adminPhotosSchema,
     /** No longer offered for new rooms or in the public filter; its rooms keep it. */
     archived: z.boolean(),
     /** Rooms with this type, archived ones too. With any, DELETE archives the type. */

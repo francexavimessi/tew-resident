@@ -33,6 +33,8 @@ export const ERROR_STATUS = {
   /** A new order does not hold exactly the items of the list; load it again. */
   LIST_CHANGED: 409,
   DUPLICATE_ROOM_NUMBER: 409,
+  /** Another floor that is not archived has this number. */
+  DUPLICATE_FLOOR_NUMBER: 409,
   ROOM_IN_USE: 409,
   INVALID_TRANSITION: 409,
   HOLD_EXPIRED: 409,

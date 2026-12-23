@@ -303,10 +303,21 @@ async function roomCards(db: Queryable, roomList: readonly RoomRow[]): Promise<P
   }));
 }
 
-/** GET /api/public/rooms: floors from the top, each with its rooms and "ว่าง X/Y" (A5). */
-export async function listRooms(db: Queryable, query: PublicRoomsQuery): Promise<PublicRooms> {
+interface LoadedFloor extends Omit<PublicFloor, 'rooms'> {
+  id: string;
+  rooms: { id: string; card: PublicRoomCard }[];
+}
+
+/**
+ * Floors from the top, each with its rooms and "ว่าง X/Y" (A5). The ids are for the back office
+ * only (rooms/admin-read-model.ts): the public shape has none.
+ */
+export async function loadFloors(
+  db: Queryable,
+  query: PublicRoomsQuery,
+): Promise<Omit<PublicRooms, 'floors'> & { floors: LoadedFloor[] }> {
   const floorList = await db
-    .select({ number: floors.number, label: floors.label })
+    .select({ id: floors.id, number: floors.number, label: floors.label })
     .from(floors)
     .where(isNull(floors.archivedAt))
     .orderBy(desc(floors.number));
@@ -325,21 +336,22 @@ export async function listRooms(db: Queryable, query: PublicRoomsQuery): Promise
   const shown = query.available ? counted.filter((room) => room.status === 'AVAILABLE') : counted;
   const cards = await roomCards(db, shown);
   const cardsByFloor = groupBy(
-    shown.map((room, index) => ({ floorNumber: room.floorNumber, card: cards[index] })),
+    shown.map(({ id, floorNumber }, index) => ({ id, floorNumber, card: cards[index] })),
     (entry) => entry.floorNumber,
   );
   const countedByFloor = groupBy(counted, (room) => room.floorNumber);
 
-  const result: PublicFloor[] = floorList
+  const result = floorList
     .filter((floor) => query.floor === undefined || floor.number === query.floor)
-    .map((floor) => {
+    .map((floor): LoadedFloor => {
       const inFloor = countedByFloor.get(floor.number) ?? [];
       return {
-        number: floor.number,
-        label: floor.label,
+        ...floor,
         availableCount: inFloor.filter((room) => room.status === 'AVAILABLE').length,
         totalCount: inFloor.length,
-        rooms: (cardsByFloor.get(floor.number) ?? []).flatMap(({ card }) => (card ? [card] : [])),
+        rooms: (cardsByFloor.get(floor.number) ?? []).flatMap(({ id, card }) =>
+          card ? [{ id, card }] : [],
+        ),
       };
     });
 
@@ -349,7 +361,19 @@ export async function listRooms(db: Queryable, query: PublicRoomsQuery): Promise
       availableCount: result.reduce((sum, floor) => sum + floor.availableCount, 0),
       totalCount: result.reduce((sum, floor) => sum + floor.totalCount, 0),
     },
-    floorOptions: floorList,
+    floorOptions: floorList.map(({ number, label }) => ({ number, label })),
+  };
+}
+
+/** GET /api/public/rooms */
+export async function listRooms(db: Queryable, query: PublicRoomsQuery): Promise<PublicRooms> {
+  const { floors: loaded, ...rest } = await loadFloors(db, query);
+  return {
+    ...rest,
+    floors: loaded.map(({ id: _id, rooms: inFloor, ...floor }) => ({
+      ...floor,
+      rooms: inFloor.map(({ card }) => card),
+    })),
   };
 }
 
