@@ -1,4 +1,5 @@
 import { buildApp } from './app';
+import { isTestSecret } from './captcha/turnstile';
 import { EnvError, loadEnv, type Env } from './config/env';
 import { createDb } from './db/client';
 import { createLogger } from './log';
@@ -26,6 +27,9 @@ async function main(): Promise<void> {
   });
   const mailer = createMailer(env);
   const app = buildApp(env, { db: connection.db, mailer });
+  if (isTestSecret(env.TURNSTILE_SECRET_KEY)) {
+    app.log.warn('Turnstile runs with a test key: the forms are not protected against bots');
+  }
   // T24: the worker takes this over; until then only `pnpm dev` sends notifications.
   const outbox = runsOutboxInApi(env.NODE_ENV)
     ? createNotificationRuntime(env, { db: connection.db, mailer, log: app.log }).loop

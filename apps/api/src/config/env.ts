@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
+import { ALWAYS_PASSES_TEST_SECRET, isTestSecret } from '../captcha/turnstile';
 import { parseMailbox } from '../mail/address';
 import { OPTIONAL_CHANNELS } from '../notifications/channels/types';
 import { IPV4_MAPPED, ipv6Bits } from '../security/ip';
@@ -131,9 +132,23 @@ export const envSchema = z.object({
     .transform((list) => list.split(',').map((name) => name.trim()))
     .pipe(z.array(z.enum(OPTIONAL_CHANNELS, `must be a list of ${OPTIONAL_CHANNELS.join(', ')}`)))
     .default([]),
+  /**
+   * Verification emails per hour for the whole system, however many people ask (R17). Emails about
+   * bookings, bills and accounts do not count.
+   */
+  MAIL_HOURLY_CAP: z.coerce.number().int().min(1).max(100_000).default(200),
+  /**
+   * Secret key of the Cloudflare Turnstile widget. Required in production, where test keys are
+   * refused. Elsewhere it defaults to Cloudflare's test key that accepts every token.
+   */
+  TURNSTILE_SECRET_KEY: z.string().optional(),
+  /** Lets a production build run with a Turnstile test key. For CI only: it stops no bot. */
+  ALLOW_TEST_CAPTCHA: z.stringbool().default(false),
 });
 
-export type Env = Omit<z.infer<typeof envSchema>, 'AUTH_HMAC_KEY'> & { AUTH_HMAC_KEY: string };
+type Filled = 'AUTH_HMAC_KEY' | 'TURNSTILE_SECRET_KEY';
+/** The variables loadEnv fills in outside production are always there. */
+export type Env = Omit<z.infer<typeof envSchema>, Filled> & Record<Filled, string>;
 
 export class EnvError extends Error {
   /** Names of the variables that are missing or invalid. Never their values. */
@@ -194,6 +209,7 @@ const REQUIRED_IN_PRODUCTION = [
   'AUTH_HMAC_KEY',
   'SMTP_URL',
   'MAIL_FROM',
+  'TURNSTILE_SECRET_KEY',
 ] as const;
 
 /**
@@ -216,11 +232,22 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     for (const variable of REQUIRED_IN_PRODUCTION) {
       if (!source[variable]) problems.push({ variable, reason: 'is required in production' });
     }
+    if (isTestSecret(env.TURNSTILE_SECRET_KEY ?? '') && !env.ALLOW_TEST_CAPTCHA) {
+      problems.push({
+        variable: 'TURNSTILE_SECRET_KEY',
+        reason: 'must not be a Turnstile test key in production (CI sets ALLOW_TEST_CAPTCHA=true)',
+      });
+    }
   } else if (env.SMTP_URL && !env.MAIL_FROM) {
     problems.push({ variable: 'MAIL_FROM', reason: 'is required when SMTP_URL is set' });
   }
   if (problems.length > 0) throw new EnvError(problems);
-  return { ...env, AUTH_HMAC_KEY: env.AUTH_HMAC_KEY ?? devHmacKey(env.DATABASE_URL) };
+  return {
+    ...env,
+    // Development only: production without them ended above.
+    AUTH_HMAC_KEY: env.AUTH_HMAC_KEY ?? devHmacKey(env.DATABASE_URL),
+    TURNSTILE_SECRET_KEY: env.TURNSTILE_SECRET_KEY ?? ALWAYS_PASSES_TEST_SECRET,
+  };
 }
 
 const storageEnvSchema = envSchema.pick({

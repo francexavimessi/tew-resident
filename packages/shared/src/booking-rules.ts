@@ -20,3 +20,9 @@ export const BOOKING_COOLDOWN_MINUTES = 60;
 /** Links to set the first password and to reset it. */
 export const SET_PASSWORD_HOURS = 72;
 export const RESET_PASSWORD_MINUTES = 30;
+
+/** How far back bookers see their own bookings and visits, and what a lookup counts (G21). */
+export const BOOKER_HISTORY_DAYS = 180;
+
+/** Lookups at /my/bookings in one hour, per IP address and per email address. */
+export const LOOKUPS_PER_HOUR = 5;

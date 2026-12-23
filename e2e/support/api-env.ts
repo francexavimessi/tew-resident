@@ -25,6 +25,9 @@ export function apiEnvironment({
     AUTH_HMAC_KEY: 'e2e-only-key-that-protects-nothing-real',
     SMTP_URL: 'smtp://127.0.0.1:1025',
     MAIL_FROM: 'no-reply@example.invalid',
+    // Cloudflare's public test key that accepts any token.
+    TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+    ALLOW_TEST_CAPTCHA: 'true',
     // Never create an admin from a developer's shell variables.
     SEED_ADMIN_EMAIL: '',
     SEED_ADMIN_PASSWORD: '',

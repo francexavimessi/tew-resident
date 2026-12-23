@@ -1,14 +1,19 @@
+import { randomUUID } from 'node:crypto';
+
 import { sql } from 'drizzle-orm';
 
+import { FAKE_CAPTCHA_TOKEN } from '../src/captcha/fake';
 import {
   dormImages,
+  emailVerifications,
+  manageTokens,
   moveInFees,
   nearbyPlaces,
   notifications,
   passwordTokens,
   settings,
 } from '../src/db/schema';
-import { createToken } from '../src/security/tokens';
+import { createToken, hashVerificationCode } from '../src/security/tokens';
 import { multipartForm } from './admin-client';
 import { TEST_PASSWORD, testPasswordHash } from './auth-client';
 import type { MatrixRow, RequestParts, World } from './authz-harness';
@@ -21,6 +26,7 @@ import {
   type FileRow,
 } from './factories';
 import { png } from './fixtures/files';
+import { TEST_HMAC_KEY } from './mail-capture';
 
 /**
  * The authorization matrix (AC-8): who gets what from every route of the API. A route without a
@@ -91,6 +97,30 @@ async function passwordLink({ db, owner }: World): Promise<string> {
     tokenHash: hash,
     expiresAt: new Date(Date.now() + 30 * 60_000),
   });
+  return token;
+}
+
+/** A lookup by the booker of `world.booking`, whose email with code and link has arrived. */
+async function pendingLookup({ db, booking }: World) {
+  const id = randomUUID();
+  const code = '123456';
+  const link = createToken();
+  await db.insert(emailVerifications).values({
+    id,
+    purpose: 'LOOKUP',
+    email: booking.contactEmail,
+    ipHmac: 'a'.repeat(64),
+    codeHmac: hashVerificationCode(TEST_HMAC_KEY, id, code),
+    codeExpiresAt: sql`now() + interval '15 minutes'`,
+    linkTokenHash: link.hash,
+    linkExpiresAt: sql`now() + interval '24 hours'`,
+  });
+  return { id, code, token: link.token };
+}
+
+async function manageLink({ db, booking }: World): Promise<string> {
+  const { token, hash } = createToken();
+  await db.insert(manageTokens).values({ bookingId: booking.id, tokenHash: hash });
   return token;
 }
 
@@ -177,6 +207,45 @@ export const MATRIX: MatrixRow[] = [
   },
   { route: 'GET /api/public/room-suggestions', ...forEveryone(200) },
   { route: 'GET /api/public/sitemap', ...forEveryone(200) },
+
+  // Bookers without an account
+  {
+    route: 'POST /api/public/booker-lookup',
+    ...forEveryone(202),
+    request: ({ booking }) => ({
+      payload: { email: booking.contactEmail, turnstileToken: FAKE_CAPTCHA_TOKEN },
+    }),
+  },
+  {
+    route: 'POST /api/public/verifications/:id/resend',
+    ...forEveryone(202),
+    request: async (world) => ({ params: { id: (await pendingLookup(world)).id } }),
+  },
+  {
+    route: 'POST /api/public/verifications/:id/confirm',
+    ...forEveryone(200),
+    request: async (world) => {
+      const { id, code } = await pendingLookup(world);
+      return { params: { id }, payload: { code } };
+    },
+  },
+  {
+    route: 'POST /api/public/verifications/confirm-link',
+    ...forEveryone(200),
+    request: async (world) => ({ payload: { token: (await pendingLookup(world)).token } }),
+  },
+  {
+    route: 'GET /api/public/verifications/:id/status',
+    ...forEveryone(200),
+    request: async (world) => ({ params: { id: (await pendingLookup(world)).id } }),
+  },
+  {
+    route: 'POST /api/public/manage-links/exchange',
+    ...forEveryone(200),
+    request: async (world) => ({ payload: { token: await manageLink(world) } }),
+  },
+  { route: 'GET /api/booker/session', ...forBookers(200) },
+  { route: 'POST /api/booker/logout', ...forBookers(200) },
 
   // Files. Who may open a private one depends on its kind (modules/files/access.ts).
   {

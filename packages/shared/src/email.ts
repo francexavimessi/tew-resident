@@ -35,3 +35,12 @@ export const emailSchema = z.string({ error: INVALID_EMAIL }).transform((typed, 
   context.addIssue({ code: 'custom', message: INVALID_EMAIL });
   return z.NEVER;
 });
+
+/**
+ * Enough for its owner to recognize the address, and not enough for anyone else to learn it:
+ * `so***@example.com`. The number of stars says nothing about the length.
+ */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  return `${email.slice(0, at > 2 ? 2 : 1)}***${email.slice(at)}`;
+}

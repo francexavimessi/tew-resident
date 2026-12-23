@@ -13,6 +13,7 @@ const PRODUCTION = {
   AUTH_HMAC_KEY: 'unit-test-key-0123456789-0123456789',
   SMTP_URL: 'smtps://user:pass@smtp.example.test:465',
   MAIL_FROM: 'หอทดสอบ <no-reply@dorm.example.test>',
+  TURNSTILE_SECRET_KEY: '0x-made-up-for-tests',
 };
 
 function invalidVariables(source: Record<string, string | undefined>): string[] {
@@ -61,6 +62,9 @@ describe('loadEnv', () => {
       PUBLIC_SITE_URL: 'http://localhost:3000',
       AUTH_HMAC_KEY: expect.stringMatching(/^[0-9a-f]{64}$/),
       DISABLED_CHANNELS: [],
+      MAIL_HOURLY_CAP: 200,
+      TURNSTILE_SECRET_KEY: '1x0000000000000000000000000000000AA',
+      ALLOW_TEST_CAPTCHA: false,
     });
   });
 
@@ -140,8 +144,14 @@ describe('loadEnv', () => {
     expect(loadEnv({ DATABASE_URL })).not.toHaveProperty('SMTP_URL');
   });
 
-  it('refuses production without SMTP_URL, MAIL_FROM, AUTH_HMAC_KEY or PUBLIC_SITE_URL', () => {
-    for (const name of ['SMTP_URL', 'MAIL_FROM', 'AUTH_HMAC_KEY', 'PUBLIC_SITE_URL']) {
+  it('refuses production without the mail, key, address and captcha settings', () => {
+    for (const name of [
+      'SMTP_URL',
+      'MAIL_FROM',
+      'AUTH_HMAC_KEY',
+      'PUBLIC_SITE_URL',
+      'TURNSTILE_SECRET_KEY',
+    ]) {
       expect(invalidVariables({ ...PRODUCTION, [name]: undefined })).toEqual([name]);
       expect(invalidVariables({ ...PRODUCTION, [name]: '' })).toEqual([name]);
     }
@@ -150,8 +160,34 @@ describe('loadEnv', () => {
       'MAIL_FROM',
       'PUBLIC_SITE_URL',
       'SMTP_URL',
+      'TURNSTILE_SECRET_KEY',
       'UPLOADS_DIR',
     ]);
+  });
+
+  it.each([
+    '1x0000000000000000000000000000000AA',
+    '2x0000000000000000000000000000000AA',
+    '3x0000000000000000000000000000000AA',
+  ])('refuses the Turnstile test key %s in production, unless CI allows it', (key) => {
+    const source = { ...PRODUCTION, TURNSTILE_SECRET_KEY: key };
+    expect(invalidVariables(source)).toEqual(['TURNSTILE_SECRET_KEY']);
+    expect(invalidVariables({ ...source, ALLOW_TEST_CAPTCHA: 'false' })).toEqual([
+      'TURNSTILE_SECRET_KEY',
+    ]);
+    expect(loadEnv({ ...source, ALLOW_TEST_CAPTCHA: 'true' }).TURNSTILE_SECRET_KEY).toBe(key);
+  });
+
+  it('never fills in the test key by itself in production, even with ALLOW_TEST_CAPTCHA', () => {
+    const source = { ...PRODUCTION, TURNSTILE_SECRET_KEY: '', ALLOW_TEST_CAPTCHA: 'true' };
+    expect(invalidVariables(source)).toEqual(['TURNSTILE_SECRET_KEY']);
+  });
+
+  it('reads MAIL_HOURLY_CAP as a positive whole number', () => {
+    expect(loadEnv({ DATABASE_URL, MAIL_HOURLY_CAP: '3' }).MAIL_HOURLY_CAP).toBe(3);
+    for (const cap of ['0', '-1', '1.5', 'many']) {
+      expect(invalidVariables({ DATABASE_URL, MAIL_HOURLY_CAP: cap })).toEqual(['MAIL_HOURLY_CAP']);
+    }
   });
 
   it('needs a long AUTH_HMAC_KEY, in development too when it is set', () => {

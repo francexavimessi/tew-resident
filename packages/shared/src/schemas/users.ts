@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 import { emailSchema } from '../email';
-import { fullNameSchema, newPasswordSchema, phoneSchema, USER_ROLES } from './auth';
+import { phoneSchema } from '../phone';
+import { fullNameSchema, newPasswordSchema, USER_ROLES } from './auth';
 import {
   bodySchema,
   changesSchema,

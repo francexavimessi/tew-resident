@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { emailSchema, isPlainAddress, normalizeEmail } from './email';
+import { emailSchema, isPlainAddress, maskEmail, normalizeEmail } from './email';
 
 describe('normalizeEmail', () => {
   it.each([
@@ -43,4 +43,13 @@ describe('emailSchema', () => {
 it('isPlainAddress is about one address as it is, without trimming', () => {
   expect(isPlainAddress('a@b.co')).toBe(true);
   expect(isPlainAddress(' a@b.co')).toBe(false);
+});
+
+it.each([
+  ['somchai@example.com', 'so***@example.com'],
+  ['abc@example.com', 'ab***@example.com'],
+  ['ab@example.com', 'a***@example.com'],
+  ['a@example.com', 'a***@example.com'],
+])('maskEmail(%s) is %s', (email, masked) => {
+  expect(maskEmail(email)).toBe(masked);
 });

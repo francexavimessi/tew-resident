@@ -12,6 +12,8 @@ import {
 import { sql } from 'drizzle-orm';
 import type { DestinationStream } from 'pino';
 
+import { createTurnstile } from './captcha/turnstile';
+import type { CaptchaVerifier } from './captcha/verifier';
 import type { Env } from './config/env';
 import type { Database } from './db/client';
 import { authPlugin } from './http/auth-plugin';
@@ -22,6 +24,7 @@ import { originCheck } from './http/origin-check';
 import { createLogger } from './log';
 import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/routes';
+import { bookerRoutes } from './modules/booker/routes';
 import { catalogRoutes } from './modules/catalog/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
 import { resolveSessions } from './modules/files/access';
@@ -33,6 +36,9 @@ import { publicRoutes } from './modules/public/routes';
 import { roomTypesRoutes } from './modules/room-types/routes';
 import { settingsRoutes } from './modules/settings/routes';
 import { usersRoutes } from './modules/users/routes';
+import type { VerificationHandlers } from './modules/verification/handlers';
+import { verificationRoutes } from './modules/verification/routes';
+import { createVerificationService } from './modules/verification/service';
 import { createLocalStorageDriver } from './storage/local-driver';
 
 /** Ids from the web app or Caddy are kept only if they are short and plain; otherwise a new UUID. */
@@ -66,6 +72,13 @@ export interface BuildAppOptions {
   db?: Database;
   /** For the test email of the settings. Without SMTP_URL null, the default. */
   mailer?: Mailer | null;
+  /** Tests pass a fake. Default: Cloudflare Turnstile with TURNSTILE_SECRET_KEY. */
+  captcha?: CaptchaVerifier;
+  /**
+   * What a proven email does for bookings and visits. Tests pass their own; T21 and T23 add the
+   * real ones as the default below.
+   */
+  verificationHandlers?: VerificationHandlers;
   /** Test hooks for /api/health: a different ping or time limit. */
   health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'>;
 }
@@ -135,12 +148,28 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       storage: createLocalStorageDriver(path.resolve(env.UPLOADS_DIR)),
       log: app.log,
     });
+    const captcha =
+      options.captcha ??
+      createTurnstile({
+        secret: env.TURNSTILE_SECRET_KEY,
+        hostname: new URL(env.PUBLIC_SITE_URL).hostname,
+        log: app.log,
+      });
+    const verification = createVerificationService({
+      db,
+      hmacKey: env.AUTH_HMAC_KEY,
+      mailHourlyCap: env.MAIL_HOURLY_CAP,
+      handlers: options.verificationHandlers ?? {},
+      log: app.log,
+    });
     void app.register(authPlugin, { db });
     void app.register(bookerPlugin, { db });
     void app.register(authRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
     // /media/* for everyone; /api/files/* for the account and booker sessions.
     void app.register(filesRoutes, { files, resolveActors: resolveSessions });
     void app.register(publicRoutes, { prefix: '/api/public', db, indexable: env.SITE_INDEXABLE });
+    void app.register(verificationRoutes, { verification });
+    void app.register(bookerRoutes, { db, captcha, verification });
     void app.register(settingsRoutes, { db, files, mailer, hmacKey: env.AUTH_HMAC_KEY });
     void app.register(roomTypesRoutes, { db, files });
     void app.register(catalogRoutes, { db });

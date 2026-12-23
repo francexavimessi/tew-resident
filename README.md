@@ -108,7 +108,7 @@ pnpm admin:create   # ใช้ DATABASE_URL จาก .env
 ทุก action บันทึก event (มีแค่ id) ลง `outbox_events` ใน transaction เดียวกัน แล้ว dispatcher ส่งแจ้งเตือนในระบบและอีเมลทีหลัง อีเมลที่ล้มจึงไม่ทำให้ action ล้ม (`apps/api/src/modules/notifications/`)
 
 - `pnpm dev` ส่งการแจ้งเตือนจาก process ของ API เอง ส่วน `NODE_ENV=production` และ `test` API ไม่ส่ง (worker จะเป็นตัวส่งใน T24)
-- ถ้าไม่ตั้ง `SMTP_URL` API ยังเริ่มได้ แต่เตือนใน log และไม่ส่งอีเมล: `notification_deliveries` เป็น `SKIPPED` ส่วนแจ้งเตือนในระบบยังทำงาน (production ไม่เริ่มถ้าไม่มี `SMTP_URL`, `MAIL_FROM`, `AUTH_HMAC_KEY` และ `PUBLIC_SITE_URL`)
+- ถ้าไม่ตั้ง `SMTP_URL` API ยังเริ่มได้ แต่เตือนใน log และไม่ส่งอีเมล: `notification_deliveries` เป็น `SKIPPED` ส่วนแจ้งเตือนในระบบยังทำงาน (production ไม่เริ่มถ้าไม่มี `SMTP_URL`, `MAIL_FROM`, `AUTH_HMAC_KEY`, `PUBLIC_SITE_URL` และ `TURNSTILE_SECRET_KEY`)
 - ส่งไม่สำเร็จจะลองใหม่หลัง 1, 5, 15 นาที, 1 และ 6 ชั่วโมง แล้วเป็น `FAILED` พร้อม log ระดับ warn
 - ถ้า process ตายหลังส่งแต่ก่อนบันทึกผล อีเมลฉบับนั้นอาจถูกส่งซ้ำ (at least once) อีเมลยืนยันที่ส่งซ้ำมีรหัสใหม่เสมอ และใช้ได้เฉพาะรหัสล่าสุด
 - รหัสและลิงก์ที่มี token อยู่ในอีเมลเท่านั้น ไม่มีใน DB (เก็บแค่ hash) และไม่มีใน log
@@ -127,6 +127,17 @@ docker run -d --name tew-resident-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:80
 SMTP_URL=smtp://127.0.0.1:1025
 MAIL_FROM=Tew Resident <no-reply@tew-resident.example>
 ```
+
+## ยืนยันอีเมลของผู้จองและกันบอท
+
+ผู้จองไม่มีบัญชี ทุกคำขอ (จอง นัดดูห้อง ดูรายการที่ `/my/bookings`) ต้องยืนยันอีเมลด้วยรหัส 6 หลักหรือลิงก์ก่อน (`apps/api/src/modules/verification/`) ลำดับคือ Turnstile → จำกัดจำนวน → ส่งอีเมล → ยืนยัน → ทำรายการ
+
+- `TURNSTILE_SECRET_KEY`: secret key ของ Cloudflare Turnstile ถ้าไม่ตั้งบนเครื่อง dev จะใช้ test key สาธารณะของ Cloudflare ที่ยอมรับทุก token (ยังต้องต่ออินเทอร์เน็ต ถ้า Cloudflare ไม่ตอบใน 5 วินาทีจะได้ 503) production ต้องตั้งค่าจริง และไม่เริ่มถ้าเป็น test key เว้นแต่ตั้ง `ALLOW_TEST_CAPTCHA=true` ซึ่งใช้เฉพาะใน CI
+- Token ต้องมาจาก hostname ของ `PUBLIC_SITE_URL` และ action ของฟอร์มนั้น (`booking`, `visit`, `lookup`)
+- `MAIL_HOURLY_CAP` (ค่าเริ่มต้น 200): จำนวนอีเมลยืนยันต่อชั่วโมงทั้งระบบ ถ้าเกินจะตอบ 429 และแจ้ง admin ไม่เกินชั่วโมงละครั้ง
+- บนเครื่อง dev ต้องตั้ง `SMTP_URL` (Mailpit) ถ้าไม่ตั้งจะไม่มีรหัสให้ยืนยัน
+- `/my/bookings` ตอบเหมือนกันไม่ว่าอีเมลนั้นมีการจองหรือไม่ แก้โค้ดส่วนนี้แล้วต้องรัน `apps/api/test/booker-lookup.test.ts`
+- Test ใช้ `createFakeCaptcha()` (`apps/api/src/captcha/fake.ts`) ไม่มี test ใดเรียก Cloudflare
 
 ## ฐานข้อมูล (PostgreSQL 17)
 

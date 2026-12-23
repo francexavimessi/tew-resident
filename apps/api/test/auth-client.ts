@@ -1,9 +1,9 @@
 import type { LightMyRequestResponse } from 'fastify';
 
-import { type App, buildApp } from '../src/app';
+import { type App, buildApp, type BuildAppOptions } from '../src/app';
+import { createFakeCaptcha } from '../src/captcha/fake';
 import { loadEnv } from '../src/config/env';
 import type { Database } from '../src/db/client';
-import type { Mailer } from '../src/mail/mailer';
 import { hashPassword } from '../src/modules/auth/password';
 import { TEST_HMAC_KEY, TEST_SITE_URL } from './mail-capture';
 
@@ -38,7 +38,7 @@ export interface TestApi {
 export function createTestApi(
   db: Database,
   env: Record<string, string> = {},
-  { mailer = null }: { mailer?: Mailer | null } = {},
+  options: Omit<BuildAppOptions, 'db' | 'logDestination'> = {},
 ): TestApi {
   const lines: string[] = [];
   const app = buildApp(
@@ -50,7 +50,13 @@ export function createTestApi(
       AUTH_HMAC_KEY: TEST_HMAC_KEY,
       ...env,
     }),
-    { db, mailer, logDestination: { write: (line: string) => void lines.push(line) } },
+    {
+      // No test ever calls Cloudflare.
+      captcha: createFakeCaptcha(),
+      ...options,
+      db,
+      logDestination: { write: (line: string) => void lines.push(line) },
+    },
   );
 
   const api: TestApi = {

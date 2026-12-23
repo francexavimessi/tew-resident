@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { emailSchema } from '../email';
+import { phoneSchema } from '../phone';
 import { ROOM_NUMBER_PATTERN } from '../room-numbering';
 
 /** Contract of `/api/auth/*` and `/api/me/*` (plan A4), and the rules their forms check too. */
@@ -44,14 +45,6 @@ export const fullNameSchema = z
   .min(1, NAME_REQUIRED)
   .max(MAX_NAME_LENGTH, `ชื่อต้องไม่เกิน ${MAX_NAME_LENGTH} ตัวอักษร`)
   .regex(/^\P{Cc}*$/u, 'ชื่อมีอักขระที่ใช้ไม่ได้');
-
-const INVALID_PHONE = 'กรุณากรอกเบอร์มือถือ 10 หลัก เช่น 0812345678';
-
-/** A phone number as typed; the output has digits only, as `users.phone` holds it. */
-export const phoneSchema = z
-  .string({ error: INVALID_PHONE })
-  .transform((typed) => typed.replace(/[\s-]/g, ''))
-  .pipe(z.string().regex(/^0[0-9]{9}$/, INVALID_PHONE));
 
 /** POST /api/auth/login */
 export const loginRequestSchema = z.object({ email: emailSchema, password: existingPassword });
