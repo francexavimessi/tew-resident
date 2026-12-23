@@ -8,7 +8,7 @@ const isRecent = (createdAt: AnyColumn): SQL =>
 
 /**
  * What a booker still sees at /my/bookings (G21): the last 180 days, and a booking for as long as
- * it is active. The list (T22) must use the same two conditions as the lookup.
+ * it is active. The list (items.ts) uses the same two conditions as the lookup.
  */
 export const isListedBooking: SQL = sql`(${isRecent(bookings.createdAt)}
   OR ${bookings.status} IN ('PENDING', 'APPROVED'))`;

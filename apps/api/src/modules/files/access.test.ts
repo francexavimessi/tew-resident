@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FileKind } from '../../storage/uploads';
-import { canOpenPrivateFile, type FileActor, resolveNobody } from './access';
+import { canOpenPrivateFile, type FileActor, refusedFile, resolveNobody } from './access';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -14,6 +14,7 @@ const booker: FileActor = {
   kind: 'BOOKER',
   booker: {
     sessionId: 'session',
+    openedAt: new Date(),
     email: 'booker@example.test',
     scope: 'EMAIL',
     bookingId: null,
@@ -32,10 +33,13 @@ describe('canOpenPrivateFile (AC-4, AC-22)', () => {
     },
   );
 
-  it('DEPOSIT_SLIP: only ADMIN in P1 (the booker session rule comes with T22)', () => {
+  it('DEPOSIT_SLIP: ADMIN, and the booker of a booking with this slip', () => {
     const file = { kind: 'DEPOSIT_SLIP', ownerUserId: null } as const;
-    expect(canOpenPrivateFile(admin, file)).toBe(true);
-    expect(canOpenPrivateFile(owner, file)).toBe(false);
+    for (const isBookersSlip of [true, false]) {
+      expect(canOpenPrivateFile(admin, { ...file, isBookersSlip })).toBe(true);
+      expect(canOpenPrivateFile(owner, { ...file, isBookersSlip })).toBe(false);
+      expect(canOpenPrivateFile(booker, { ...file, isBookersSlip })).toBe(isBookersSlip);
+    }
   });
 
   it('PAYMENT_QR: every account and every booker (AC-44)', () => {
@@ -50,6 +54,18 @@ describe('canOpenPrivateFile (AC-4, AC-22)', () => {
       expect(canOpenPrivateFile(booker, { kind, ownerUserId: OWNER })).toBe(false);
     },
   );
+
+  it.each([
+    ['nobody', [], 'DEPOSIT_SLIP', 'UNAUTHENTICATED'],
+    ['nobody', [], null, 'UNAUTHENTICATED'],
+    ['a booker', [booker], 'DEPOSIT_SLIP', 'NOT_FOUND'],
+    ['a booker', [booker], null, 'NOT_FOUND'],
+    ['a booker', [booker], 'PAYMENT_SLIP', 'UNAUTHENTICATED'],
+    ['a booker', [booker], 'MAINTENANCE_PHOTO', 'UNAUTHENTICATED'],
+    ['a booker with an account', [booker, owner], 'PAYMENT_SLIP', 'NOT_FOUND'],
+  ] as const)('%s %j refused %s: %s', (_who, actors, kind, code) => {
+    expect(refusedFile(actors, kind).code).toBe(code);
+  });
 
   it.each(['ROOM_PHOTO', 'DORM_IMAGE'] as const)(
     '%s is public and served by /media, never by /api/files',

@@ -37,6 +37,7 @@ import { setMaintenance } from '../src/modules/rooms/room-state';
 import { createFilesService, type FilesService } from '../src/modules/files/service';
 import { createLocalStorageDriver } from '../src/storage/local-driver';
 import { createTestApi } from './auth-client';
+import { yearFromToday } from './booking-client';
 import { useTestDb } from './db';
 import {
   addManageLink,
@@ -63,7 +64,7 @@ import {
 } from './factories';
 import { jpeg, pdf } from './fixtures/files';
 import { assertInvariants } from './invariants';
-import { createTestNotifications, tokenIn } from './mail-capture';
+import { createTestNotifications, TEST_HMAC_KEY, tokenIn } from './mail-capture';
 import { BOOKER_EMAIL, createTestVerification, newIp } from './verification-client';
 
 const t = useTestDb();
@@ -430,7 +431,12 @@ describe('what the booker does', () => {
     let files: FilesService;
     const log = { warn: vi.fn() };
     const attach = async (id: string, email: string, data?: Buffer) =>
-      attachDepositSlip({ db: t.db, files, log }, emailSession(email), id, data ?? pdf());
+      attachDepositSlip(
+        { db: t.db, files, log, hmacKey: TEST_HMAC_KEY },
+        emailSession(email),
+        id,
+        data ?? pdf(),
+      );
     const stored = async () =>
       (await readdir(root, { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
 
@@ -642,6 +648,31 @@ describe('AC-14: expireStaleHolds', () => {
     expect(await openLinks(t.db, stale.id)).toBe(0);
     expect((await bookingRow(t.db, fresh.id)).status).toBe('PENDING');
     expect((await bookingRow(t.db, approved.id)).status).toBe('APPROVED');
+  });
+});
+
+describe('the day to move in, for all three sources', () => {
+  it('is at most one year ahead', async () => {
+    const [last, tooLate] = [await yearFromToday(t.db), await yearFromToday(t.db, 1)];
+    const visit = await createVisit(t.db, {
+      status: 'ATTENDED',
+      contactEmail: 'visitor@example.test',
+    });
+    const seen = await createRoom(t.db);
+    await t.db.insert(visitRooms).values({ visitId: visit.id, roomId: seen.id });
+    const contact = { ...CONTACT, email: 'other@example.test' };
+    const [first, second] = [await createRoom(t.db), await createRoom(t.db)];
+    const on = (moveInDate: string): NewBooking[] => [
+      web(first.id, { moveInDate }),
+      byAdmin(second.id, { moveInDate, contact }),
+      { source: 'VISIT', visitId: visit.id, roomId: seen.id, adminId, moveInDate },
+    ];
+    for (const booking of on(tooLate)) {
+      const error = await errorOf(create(booking));
+      expect(error).toMatchObject({ code: 'VALIDATION', fields: { moveInDate: error.message } });
+      expect(error.message).toMatch(/1 ปี.*ค\.ศ\./);
+    }
+    for (const booking of on(last)) expect(await outcomeOf(create(booking))).toBe('ok');
   });
 });
 

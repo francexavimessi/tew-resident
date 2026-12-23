@@ -25,8 +25,12 @@ import { createLogger } from './log';
 import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/routes';
 import { bookerRoutes } from './modules/booker/routes';
+import { adminBookingRoutes } from './modules/bookings/admin-routes';
+import { bookerBookingRoutes } from './modules/bookings/booker-routes';
 import { confirmBooking } from './modules/bookings/confirm';
+import { publicBookingRoutes } from './modules/bookings/public-routes';
 import { catalogRoutes } from './modules/catalog/routes';
+import { blocklistRoutes } from './modules/contacts/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
 import { resolveSessions } from './modules/files/access';
 import { filesRoutes } from './modules/files/routes';
@@ -36,6 +40,7 @@ import { notificationsRoutes } from './modules/notifications/routes';
 import { publicRoutes } from './modules/public/routes';
 import { roomTypesRoutes } from './modules/room-types/routes';
 import { settingsRoutes } from './modules/settings/routes';
+import { tenanciesRoutes } from './modules/tenancies/routes';
 import { usersRoutes } from './modules/users/routes';
 import type { VerificationHandlers } from './modules/verification/handlers';
 import { verificationRoutes } from './modules/verification/routes';
@@ -171,6 +176,19 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
     void app.register(publicRoutes, { prefix: '/api/public', db, indexable: env.SITE_INDEXABLE });
     void app.register(verificationRoutes, { verification });
     void app.register(bookerRoutes, { db, captcha, verification });
+    const intake = {
+      db,
+      files,
+      captcha,
+      verification,
+      hmacKey: env.AUTH_HMAC_KEY,
+      log: app.log,
+    };
+    void app.register(publicBookingRoutes, intake);
+    void app.register(bookerBookingRoutes, intake);
+    void app.register(adminBookingRoutes, { db });
+    void app.register(tenanciesRoutes, { db });
+    void app.register(blocklistRoutes, { db });
     void app.register(settingsRoutes, { db, files, mailer, hmacKey: env.AUTH_HMAC_KEY });
     void app.register(roomTypesRoutes, { db, files });
     void app.register(catalogRoutes, { db });

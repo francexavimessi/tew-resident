@@ -1,6 +1,6 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import type { Database, Transaction } from '../../db/client';
+import type { Database, Queryable, Transaction } from '../../db/client';
 import { lockRoom } from '../../db/room-lock';
 import { floors, rooms } from '../../db/schema';
 import { roomStatusView } from '../../db/views';
@@ -23,6 +23,26 @@ export async function readRoomState(tx: Transaction, roomId: string) {
     .innerJoin(roomStatusView, eq(roomStatusView.roomId, rooms.id))
     .innerJoin(floors, eq(floors.id, rooms.floorId))
     .where(and(eq(rooms.id, roomId), isNull(floors.archivedAt)));
+  return room;
+}
+
+/**
+ * The live room with this number, in any letter case, and its status at this moment, or undefined.
+ * Nothing is locked: this only saves work that would be in vain.
+ */
+export async function findRoomByNumber(db: Queryable, number: string) {
+  const [room] = await db
+    .select({ id: rooms.id, status: roomStatusView.status })
+    .from(rooms)
+    .innerJoin(roomStatusView, eq(roomStatusView.roomId, rooms.id))
+    .innerJoin(floors, eq(floors.id, rooms.floorId))
+    .where(
+      and(
+        eq(sql`lower(${rooms.number})`, number.toLowerCase()),
+        isNull(rooms.archivedAt),
+        isNull(floors.archivedAt),
+      ),
+    );
   return room;
 }
 

@@ -12,6 +12,9 @@ export function normalizePhone(typed: string): string | null {
   return MOBILE.test(digits) ? digits : null;
 }
 
+/** For its owner to recognize: `08x-xxx-5678`. `phone` must be normalized. */
+export const maskPhone = (phone: string): string => `${phone.slice(0, 2)}x-xxx-${phone.slice(-4)}`;
+
 const INVALID_PHONE = 'กรุณากรอกเบอร์มือถือ 10 หลัก เช่น 0812345678';
 
 /** A phone field of a form or request. The output is normalized. */

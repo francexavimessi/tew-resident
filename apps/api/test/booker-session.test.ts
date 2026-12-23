@@ -22,7 +22,7 @@ import { createBooking, createVisit } from './factories';
 const t = useTestDb();
 let api: TestApi;
 
-/** Stand-ins for the routes of T20 and T22. */
+/** Stand-ins for the real routes. */
 beforeEach(() => {
   api = createTestApi(t.db);
   const { app } = api;

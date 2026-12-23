@@ -1,8 +1,12 @@
 import type { UserRole } from '@tew-resident/shared/schemas/auth';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { DomainError } from '../../http/errors';
+import type { Queryable } from '../../db/client';
+import { bookings } from '../../db/schema';
+import { DomainError, GENERIC_MESSAGES } from '../../http/errors';
 import type { FileKind } from '../../storage/uploads';
+import { ownBookings } from '../booker/ownership';
 import type { Booker } from '../booker/session';
 
 /**
@@ -50,6 +54,8 @@ export const resolveSessions: ActorResolver = async (request, reply) => {
 export interface FileAccessSubject {
   kind: FileKind;
   ownerUserId: string | null;
+  /** A deposit slip of a booking that the booker among the actors may see (isSlipOf). */
+  isBookersSlip?: boolean;
 }
 
 type Rule = (actor: FileActor, file: FileAccessSubject) => boolean;
@@ -70,8 +76,10 @@ const RULES: Record<FileKind, Rule> = {
   // Public: served by /media/:fileId/:size.
   ROOM_PHOTO: never,
   DORM_IMAGE: never,
-  // A booker has no account. T22 adds: the booker session of the booking that has this slip.
-  DEPOSIT_SLIP: isAdmin,
+  // A booker has no account: the booking that has the slip decides. Until the email of a request is
+  // confirmed there is no booking, so only an admin can open its slip.
+  DEPOSIT_SLIP: (actor, file) =>
+    isAdmin(actor, file) || (actor.kind === 'BOOKER' && file.isBookersSlip === true),
   PAYMENT_SLIP: ownerOrAdmin,
   MAINTENANCE_PHOTO: ownerOrAdmin,
   // Whoever has to pay: any account and any booker session, never a guest (AC-44).
@@ -81,4 +89,29 @@ const RULES: Record<FileKind, Rule> = {
 export function canOpenPrivateFile(actor: FileActor, file: FileAccessSubject): boolean {
   const rule = Object.hasOwn(RULES, file.kind) ? RULES[file.kind] : never;
   return rule(actor, file);
+}
+
+/** Whether a booking this booker may see has this file as its deposit slip now. */
+export async function isSlipOf(db: Queryable, booker: Booker, fileId: string): Promise<boolean> {
+  const [booking] = await db
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(and(ownBookings(booker), eq(bookings.depositSlipFileId, fileId)))
+    .limit(1);
+  return booking !== undefined;
+}
+
+const ACCOUNT_KINDS: readonly (FileKind | null)[] = ['PAYMENT_SLIP', 'MAINTENANCE_PHOTO'];
+
+/**
+ * The answer for a file that none of the actors may open; `kind` is null when there is none. A
+ * guest always gets 401. A booker gets it for the files of accounts, which signing in could open,
+ * and otherwise 404, the same for the slip of someone else and for no file at all.
+ */
+export function refusedFile(actors: readonly FileActor[], kind: FileKind | null): DomainError {
+  const isSignedIn = actors.some((actor) => actor.kind === 'ACCOUNT');
+  if (isSignedIn || (actors.length > 0 && !ACCOUNT_KINDS.includes(kind))) {
+    return new DomainError('NOT_FOUND', GENERIC_MESSAGES.NOT_FOUND);
+  }
+  return new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบก่อนเปิดไฟล์นี้');
 }

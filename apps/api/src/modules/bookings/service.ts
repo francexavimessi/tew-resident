@@ -1,13 +1,16 @@
+import { MOVE_IN_WITHIN_YEARS, SLIP_UPLOADS_PER_DAY } from '@tew-resident/shared/booking-rules';
 import { normalizeEmail } from '@tew-resident/shared/email';
 import { normalizePhone } from '@tew-resident/shared/phone';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { bangkokToday } from '../../db/clock';
-import type { Database, Transaction } from '../../db/client';
+import { bangkokDay, currentTime } from '../../db/clock';
+import type { Database, Queryable, Transaction } from '../../db/client';
 import { lockEmail } from '../../db/lock-order';
 import { lockRoom } from '../../db/room-lock';
 import { ACTIVE_BOOKING_STATUSES, bookings, settings, visitRooms, visits } from '../../db/schema';
 import { DomainError, orNotFound } from '../../http/errors';
+import { countAttempt, takeRateLimits } from '../../security/rate-limit';
+import { hmacHex } from '../../security/tokens';
 import { type AuditActor, recordAudit } from '../audit/log';
 import { revokeForItem } from '../booker/manage-links';
 import { ownBookings } from '../booker/ownership';
@@ -170,15 +173,36 @@ async function assertNoActiveBooking(tx: Transaction, email: string): Promise<vo
   if (active) throw activeBookingExists();
 }
 
+/** From today to a year ahead, in Bangkok. Throws VALIDATION. */
+export async function assertMoveInDate(db: Queryable, moveInDate: string): Promise<void> {
+  const end = sql`${currentTime} + make_interval(years => ${MOVE_IN_WITHIN_YEARS})`;
+  const { rows } = await db.execute<{ today: string; last: string }>(
+    sql`SELECT ${bangkokDay()} AS today, ${bangkokDay(end)} AS last`,
+  );
+  const { today, last } = orNotFound(rows[0]);
+  if (moveInDate < today) {
+    throw invalid('moveInDate', 'วันที่จะเข้าพักต้องเป็นวันนี้หรือหลังจากนี้');
+  }
+  if (moveInDate > last) {
+    throw invalid('moveInDate', `วันที่จะเข้าพักต้องไม่เกิน ${MOVE_IN_WITHIN_YEARS} ปีจากวันนี้ (ใช้ปี ค.ศ.)`);
+  }
+}
+
 /** A blocked contact is refused, unless an admin confirmed it. True if that was needed. */
 async function checkBlocklist(
   tx: Transaction,
   booking: NewBooking,
   contact: BookingContact,
 ): Promise<boolean> {
-  if (booking.source !== 'WEB' && booking.confirmBlocked) return isBlocked(tx, contact);
-  await assertNotBlocked(tx, contact);
-  return false;
+  if (booking.source === 'WEB') {
+    await assertNotBlocked(tx, contact);
+    return false;
+  }
+  const blocked = await isBlocked(tx, contact);
+  if (blocked && !booking.confirmBlocked) {
+    throw new DomainError('CONTACT_BLOCKED', 'อีเมลหรือเบอร์โทรนี้ถูกบล็อกอยู่ กรุณายืนยันหากต้องการจองให้');
+  }
+  return blocked;
 }
 
 /**
@@ -188,8 +212,8 @@ async function checkBlocklist(
  *
  * Throws, in this order: NOT_FOUND (visit), INVALID_TRANSITION (visit not attended), VALIDATION
  * (room not in the visit), CONTACT_BLOCKED, ACTIVE_BOOKING_EXISTS, BOOKING_COOLDOWN (WEB),
- * VALIDATION (day in the past), DEPOSIT_SLIP_REQUIRED (WEB), ROOM_NOT_AVAILABLE (also for a room
- * that is archived or gone). What is wrong with the contact comes before what is wrong with the
+ * VALIDATION (a day in the past or over a year ahead), DEPOSIT_SLIP_REQUIRED (WEB),
+ * ROOM_NOT_AVAILABLE (also for a room that is archived or gone). What is wrong with the contact comes before what is wrong with the
  * room, since another room would not help.
  */
 export async function createBooking(tx: Transaction, booking: NewBooking): Promise<{ id: string }> {
@@ -207,9 +231,7 @@ export async function createBooking(tx: Transaction, booking: NewBooking): Promi
   const wasBlocked = await checkBlocklist(tx, booking, contact);
   await assertNoActiveBooking(tx, email);
   if (source === 'WEB') await assertNoCooldown(tx, email);
-  if (moveInDate < (await bangkokToday(tx))) {
-    throw invalid('moveInDate', 'วันที่จะเข้าพักต้องเป็นวันนี้หรือหลังจากนี้');
-  }
+  await assertMoveInDate(tx, moveInDate);
   const [rules] = await tx
     .select({ holdHours: settings.holdHours, requireDepositSlip: settings.requireDepositSlip })
     .from(settings)
@@ -290,8 +312,8 @@ export interface SlipDeps {
   log: FilesLogger;
 }
 
-/** For a file nothing refers to. If it fails, housekeeping (T24) deletes the file later. */
-async function discard({ files, log }: SlipDeps, fileId: string): Promise<void> {
+/** For a slip nothing refers to. If it fails, housekeeping (T24) deletes the file later. */
+export async function discardSlip({ files, log }: SlipDeps, fileId: string): Promise<void> {
   try {
     await files.deleteFile(fileId);
   } catch (error) {
@@ -301,13 +323,15 @@ async function discard({ files, log }: SlipDeps, fileId: string): Promise<void> 
 
 /**
  * Attaches or replaces the slip of a PENDING booking whose hold lasts (AC-12). The picture is
- * processed before anything is locked. The slip it replaces is deleted after the commit, and the
+ * processed before anything is locked, at most SLIP_UPLOADS_PER_DAY times for one booking, since
+ * this form has no captcha. The slip it replaces is deleted after the commit, and the
  * new one if the booking could not be changed, so a slip that a booking refers to is never deleted.
  *
- * Throws NOT_FOUND, HOLD_EXPIRED, INVALID_TRANSITION, or what `upload` throws (400, 413, 415, 503).
+ * Throws NOT_FOUND, HOLD_EXPIRED, INVALID_TRANSITION, RATE_LIMITED, or what `upload` throws (400,
+ * 413, 415, 503).
  */
 export async function attachDepositSlip(
-  deps: SlipDeps,
+  deps: SlipDeps & { hmacKey: string },
   booker: Booker,
   id: string,
   data: Buffer,
@@ -315,7 +339,18 @@ export async function attachDepositSlip(
   const { db, files } = deps;
   const attachable = { from: 'PENDING', needsHold: true } as const;
   await assertMovable(db, ownBookings(booker, id), attachable);
-  const file = await files.upload({ kind: 'DEPOSIT_SLIP', data });
+  const limit = {
+    // The kind only names the window: with this key it is not counted with requests.
+    kind: 'BOOKING_REQUEST',
+    key: hmacHex(deps.hmacKey, 'rate:slip', id),
+    max: SLIP_UPLOADS_PER_DAY,
+    windowMinutes: 24 * 60,
+  } as const;
+  const file = await countAttempt(
+    db,
+    () => db.transaction((tx) => takeRateLimits(tx, [limit])),
+    () => files.upload({ kind: 'DEPOSIT_SLIP', data }),
+  );
   let before: string | null;
   try {
     before = await db.transaction(async (tx) => {
@@ -335,10 +370,10 @@ export async function attachDepositSlip(
       return depositSlipFileId;
     });
   } catch (error) {
-    await discard(deps, file.id);
+    await discardSlip(deps, file.id);
     throw error;
   }
-  if (before !== null) await discard(deps, before);
+  if (before !== null) await discardSlip(deps, before);
 }
 
 /** AC-13. Throws NOT_FOUND, HOLD_EXPIRED or INVALID_TRANSITION. */

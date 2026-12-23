@@ -6,6 +6,7 @@ import { asc } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach } from 'vitest';
 
+import { createFakeCaptcha, type FakeCaptcha } from '../src/captcha/fake';
 import type { Database } from '../src/db/client';
 import { auditLogs } from '../src/db/schema';
 import { openSession } from '../src/modules/auth/session';
@@ -52,6 +53,7 @@ type Method = Parameters<TestApi['request']>[0]['method'];
 export interface AdminApi {
   readonly api: TestApi;
   readonly mail: MailCapture;
+  readonly captcha: FakeCaptcha;
   /** Signed in for every request below. */
   readonly admin: User;
   readonly session: string;
@@ -75,14 +77,22 @@ export interface AdminApi {
 
 /** Call once at the top of a test file: an app with email capture and a signed-in admin per test. */
 export function useAdminApi(t: TestDb): AdminApi {
-  let current: { api: TestApi; mail: MailCapture; admin: User; session: string; uploads: string };
+  let current: {
+    api: TestApi;
+    mail: MailCapture;
+    captcha: FakeCaptcha;
+    admin: User;
+    session: string;
+    uploads: string;
+  };
 
   beforeEach(async () => {
     const uploads = await mkdtemp(path.join(tmpdir(), 'tew-admin-test-'));
     const mail = createMailCapture();
-    const api = createTestApi(t.db, { UPLOADS_DIR: uploads }, { mailer: mail.mailer });
+    const captcha = createFakeCaptcha();
+    const api = createTestApi(t.db, { UPLOADS_DIR: uploads }, { mailer: mail.mailer, captcha });
     const admin = await createAdmin(t.db, { passwordHash: await testPasswordHash() });
-    current = { api, mail, admin, session: await signIn(t.db, admin), uploads };
+    current = { api, mail, captcha, admin, session: await signIn(t.db, admin), uploads };
   });
   afterEach(async () => {
     await current.api.app.close();
@@ -95,6 +105,9 @@ export function useAdminApi(t: TestDb): AdminApi {
     },
     get mail() {
       return current.mail;
+    },
+    get captcha() {
+      return current.captcha;
     },
     get admin() {
       return current.admin;

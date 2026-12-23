@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizePhone, phoneSchema } from './phone';
+import { maskPhone, normalizePhone, phoneSchema } from './phone';
 
 describe('normalizePhone', () => {
   it.each(['0812345678', '081-234-5678', ' 081 234 5678 ', '08-1234-5678\n'])(
@@ -28,4 +28,8 @@ it('phoneSchema returns the normalized number, or explains in Thai', () => {
   for (const typed of ['1234', undefined, 812345678]) {
     expect(phoneSchema.safeParse(typed).error?.issues[0]?.message).toMatch(/เบอร์/);
   }
+});
+
+it('maskPhone shows the ends only', () => {
+  expect(maskPhone('0812345678')).toBe('08x-xxx-5678');
 });

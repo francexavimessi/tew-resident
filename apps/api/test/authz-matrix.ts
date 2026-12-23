@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { FAKE_CAPTCHA_TOKEN } from '../src/captcha/fake';
 import {
+  bookings,
   dormImages,
   emailVerifications,
   manageTokens,
@@ -13,15 +14,22 @@ import {
   passwordTokens,
   settings,
 } from '../src/db/schema';
+import { blockContact } from '../src/modules/contacts/blocklist.service';
 import { createToken, hashVerificationCode } from '../src/security/tokens';
 import { multipartForm } from './admin-client';
 import { TEST_PASSWORD, testPasswordHash } from './auth-client';
 import type { MatrixRow, RequestParts, World } from './authz-harness';
+import { directForm, requestForm } from './booking-client';
+import { day } from './domain';
 import {
+  type Booking,
   createAmenity,
+  createBooking,
   createOutboxEvent,
+  createRoom,
   createRoomTag,
   createRoomType,
+  createTenancy,
   createUser,
   type FileRow,
 } from './factories';
@@ -193,6 +201,18 @@ const wholeList =
     return { payload: { ids: rows.map(({ id }) => id) } };
   };
 
+/** Stores a slip and attaches it. */
+async function slipOf(world: World, booking: Booking): Promise<string> {
+  const { id } = await world.file('DEPOSIT_SLIP');
+  await world.db.update(bookings).set({ depositSlipFileId: id }).where(eq(bookings.id, booking.id));
+  return id;
+}
+
+const ownBooking = ({ booking }: World) => ({ params: { id: booking.id } });
+const approvedBooking = async ({ db }: World) => ({
+  params: { id: (await createBooking(db, { status: 'APPROVED' })).id },
+});
+
 export const MATRIX: MatrixRow[] = [
   // Health and public pages
   { route: 'GET /api/health/live', ...forEveryone(200) },
@@ -244,8 +264,46 @@ export const MATRIX: MatrixRow[] = [
     ...forEveryone(200),
     request: async (world) => ({ payload: { token: await manageLink(world) } }),
   },
+  {
+    route: 'POST /api/public/booking-requests',
+    ...forEveryone(202),
+    request: async ({ db }) => {
+      const contactEmail = `${randomUUID()}@example.test`;
+      const { number } = await createRoom(db);
+      return multipartForm({ fields: await requestForm(db, number, { contactEmail }) });
+    },
+  },
   { route: 'GET /api/booker/session', ...forBookers(200) },
   { route: 'POST /api/booker/logout', ...forBookers(200) },
+  { route: 'GET /api/booker/items', ...forBookers(200) },
+  { route: 'GET /api/booker/payment-info', ...forBookers(200) },
+  {
+    route: 'POST /api/booker/bookings',
+    ...forEmailBookers(201),
+    request: async ({ db, booking }) => {
+      await db.update(bookings).set({ status: 'EXPIRED' }).where(eq(bookings.id, booking.id));
+      return multipartForm({ fields: await directForm(db, (await createRoom(db)).number) });
+    },
+  },
+  ...(['cancel', 'deposit-slip'] as const).flatMap((action): MatrixRow[] => {
+    const of = async (id: string) => ({
+      params: { id },
+      ...(action === 'cancel' ? {} : await picture()),
+    });
+    return [
+      {
+        route: `POST /api/booker/bookings/:id/${action}`,
+        ...forBookers(200),
+        request: ({ booking }) => of(booking.id),
+      },
+      {
+        route: `POST /api/booker/bookings/:id/${action}`,
+        note: "someone else's",
+        ...forBookers(404),
+        request: async ({ db }) => of((await createBooking(db)).id),
+      },
+    ];
+  }),
 
   // Files. Who may open a private one depends on its kind (modules/files/access.ts).
   {
@@ -262,10 +320,19 @@ export const MATRIX: MatrixRow[] = [
   },
   {
     route: 'GET /api/files/:fileId',
-    note: 'DEPOSIT_SLIP (T22 opens it to the booker of the booking)',
+    note: 'DEPOSIT_SLIP of the own booking',
     access: 'FILE',
-    statuses: statuses(401, 401, 401, 404, 404, 200),
-    request: async (world) => ({ params: { fileId: (await world.file('DEPOSIT_SLIP')).id } }),
+    statuses: statuses(401, 200, 200, 404, 404, 200),
+    request: async (world) => ({ params: { fileId: await slipOf(world, world.booking) } }),
+  },
+  {
+    route: 'GET /api/files/:fileId',
+    note: "DEPOSIT_SLIP of someone else's booking",
+    access: 'FILE',
+    statuses: statuses(401, 404, 404, 404, 404, 200),
+    request: async (world) => ({
+      params: { fileId: await slipOf(world, await createBooking(world.db)) },
+    }),
   },
   {
     route: 'GET /api/files/:fileId',
@@ -429,6 +496,79 @@ export const MATRIX: MatrixRow[] = [
     route: 'POST /api/admin/users/:id/reset-password',
     ...forAdmins(200),
     request: async ({ db }) => ({ params: { id: (await createUser(db)).id } }),
+  },
+
+  // Back office: bookings, tenancies and blocked contacts
+  { route: 'GET /api/admin/bookings', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/bookings',
+    ...forAdmins(201),
+    request: async ({ db }) => ({
+      payload: {
+        roomNumber: (await createRoom(db)).number,
+        moveInDate: await day(db, 1),
+        contactName: 'ลูกค้า',
+        contactEmail: 'customer@example.test',
+        contactPhone: '0812345678',
+      },
+    }),
+  },
+  { route: 'GET /api/admin/bookings/:id', ...forAdmins(200), request: ownBooking },
+  { route: 'POST /api/admin/bookings/:id/approve', ...forAdmins(200), request: ownBooking },
+  {
+    route: 'POST /api/admin/bookings/:id/reject',
+    ...forAdmins(200),
+    request: (world) => ({ ...ownBooking(world), payload: { reason: 'ก' } }),
+  },
+  {
+    route: 'POST /api/admin/bookings/:id/cancel',
+    ...forAdmins(200),
+    request: async (world) => ({ ...(await approvedBooking(world)), payload: { reason: 'ก' } }),
+  },
+  {
+    route: 'POST /api/admin/bookings/:id/check-in',
+    ...forAdmins(200),
+    request: async (world) => ({
+      ...(await approvedBooking(world)),
+      payload: {
+        startDate: await day(world.db),
+        startWaterReading: 0,
+        startElectricReading: 0,
+      },
+    }),
+  },
+  { route: 'GET /api/admin/tenancies', ...forAdmins(200) },
+  {
+    route: 'GET /api/admin/tenancies/:id',
+    ...forAdmins(200),
+    request: async ({ db }) => ({ params: { id: (await createTenancy(db)).id } }),
+  },
+  {
+    route: 'POST /api/admin/tenancies/:id/check-out',
+    ...forAdmins(200),
+    request: async ({ db }) => {
+      const today = await day(db);
+      return {
+        params: { id: (await createTenancy(db, { startDate: today })).id },
+        payload: { endDate: today, roomStatus: 'AVAILABLE' },
+      };
+    },
+  },
+  { route: 'GET /api/admin/blocklist', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/blocklist',
+    ...forAdmins(201),
+    request: () => ({ payload: { kind: 'PHONE', value: '0899999999', reason: 'ก' } }),
+  },
+  {
+    route: 'POST /api/admin/blocklist/:id/unblock',
+    ...forAdmins(200),
+    request: async ({ db }) => {
+      const { id: adminId } = await createUser(db, { role: 'ADMIN' });
+      const contact = { kind: 'EMAIL', value: `${adminId}@example.test`, reason: 'ก' } as const;
+      const { entry } = await blockContact(db, adminId, contact);
+      return { params: { id: entry.id }, payload: { reason: 'ก' } };
+    },
   },
 
   // Back office: the bell

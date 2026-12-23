@@ -103,6 +103,16 @@ export const orderSchema = bodySchema({
 export const removalSchema = z.object({ result: z.enum(['DELETED', 'ARCHIVED']) }).strict();
 export type Removal = z.output<typeof removalSchema>;
 
+/** A filter in the query of a list. Left out or empty: everything. */
+export const choiceSchema = <const Values extends readonly [string, ...string[]]>(
+  values: Values,
+  message: string,
+) =>
+  z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.enum(values, { error: message }).optional(),
+  );
+
 const PAGE = 'เลขหน้าไม่ถูกต้อง';
 export const MAX_PAGE_SIZE = 100;
 export const DEFAULT_PAGE_SIZE = 20;

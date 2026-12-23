@@ -8,7 +8,7 @@ import { DomainError, GENERIC_MESSAGES, orNotFound } from '../../http/errors';
 import { recordAudit } from '../audit/log';
 
 /**
- * Blocking and unblocking contacts (AC-53), for the admin routes of T22. Entries are never
+ * Blocking and unblocking contacts (AC-53), for the admin routes (routes.ts). Entries are never
  * deleted: unblocking closes one, and blocking again opens another. The audit rows name neither
  * the contact nor the reason.
  */

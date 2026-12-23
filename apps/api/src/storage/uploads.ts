@@ -334,6 +334,26 @@ async function encodeVariants(
 }
 
 /**
+ * What can be told about an upload without decoding it: its size and type, which it returns.
+ * Throws 400 VALIDATION (empty), 413 FILE_TOO_LARGE or 415 UNSUPPORTED_FILE_TYPE.
+ */
+export async function checkUpload({ kind, data }: UploadInput): Promise<string> {
+  if (data.length === 0) {
+    throw new DomainError('VALIDATION', UPLOAD_MESSAGES.empty, {
+      fields: { file: UPLOAD_MESSAGES.empty },
+    });
+  }
+  if (data.length > MAX_UPLOAD_BYTES) {
+    throw new DomainError('FILE_TOO_LARGE', UPLOAD_MESSAGES.tooLarge, {
+      fields: { file: UPLOAD_MESSAGES.tooLarge },
+    });
+  }
+  const detected = await fileTypeFromBuffer(data);
+  if (!detected || !allowedTypes(kind).includes(detected.mime)) throw unsupported(kind);
+  return detected.mime;
+}
+
+/**
  * Checks an upload, makes its variants and writes them to storage. Throws DomainError:
  * 400 VALIDATION (empty), 413 FILE_TOO_LARGE (over 5 MiB, AC-22, or too many pixels),
  * 415 UNSUPPORTED_FILE_TYPE (type not allowed for the kind, or not a readable picture) or
@@ -345,24 +365,11 @@ export async function storeUpload(
   input: UploadInput,
 ): Promise<StoredUpload> {
   const { kind, data } = input;
-
-  if (data.length === 0) {
-    throw new DomainError('VALIDATION', UPLOAD_MESSAGES.empty, {
-      fields: { file: UPLOAD_MESSAGES.empty },
-    });
-  }
-  if (data.length > MAX_UPLOAD_BYTES) {
-    throw new DomainError('FILE_TOO_LARGE', UPLOAD_MESSAGES.tooLarge, {
-      fields: { file: UPLOAD_MESSAGES.tooLarge },
-    });
-  }
-
-  const detected = await fileTypeFromBuffer(data);
-  if (!detected || !allowedTypes(kind).includes(detected.mime)) throw unsupported(kind);
+  const mime = await checkUpload(input);
 
   let picture: Picture | null = null;
   let variants: Variant[];
-  if (detected.mime === PDF_TYPE) {
+  if (mime === PDF_TYPE) {
     variants = [{ name: PDF_VARIANT, data }];
   } else {
     const names = isPublicKind(kind) ? PUBLIC_VARIANTS : [privateImageVariant(kind)];
@@ -387,7 +394,7 @@ export async function storeUpload(
     id,
     kind,
     storageKey,
-    mime: detected.mime,
+    mime,
     sizeBytes: data.length,
     sha256: createHash('sha256').update(data).digest('hex'),
     width: picture?.width ?? null,

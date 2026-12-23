@@ -35,6 +35,8 @@ export interface NewBookerSession {
 /** Who holds a booker session. ITEM scope has exactly one of the two ids, EMAIL scope neither. */
 export interface Booker {
   sessionId: string;
+  /** With EMAIL scope this is when the email was proven. */
+  openedAt: Date;
   email: string;
   scope: BookerScope;
   bookingId: string | null;
@@ -71,6 +73,7 @@ export async function loadBookerSession(db: Queryable, token: string): Promise<B
   const [booker] = await db
     .select({
       sessionId: bookerSessions.id,
+      openedAt: bookerSessions.createdAt,
       email: bookerSessions.email,
       scope: bookerSessions.scope,
       bookingId: bookerSessions.bookingId,

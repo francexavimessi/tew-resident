@@ -8,9 +8,13 @@ import { listRoomSuggestions } from '../public/read-model';
 
 /**
  * Rooms to book instead of `roomId` (AC-9): only AVAILABLE ones, those of the same type first. For
- * a room that no longer exists, any available ones.
+ * a room that does not exist (null: an unknown number), any available ones.
  */
-export async function findAlternatives(db: Queryable, roomId: string): Promise<PublicRoomCard[]> {
+export async function findAlternatives(
+  db: Queryable,
+  roomId: string | null,
+): Promise<PublicRoomCard[]> {
+  if (roomId === null) return listRoomSuggestions(db, { limit: MAX_ALTERNATIVE_ROOMS });
   const [wanted] = await db
     .select({ exclude: rooms.number, type: roomTypes.code })
     .from(rooms)

@@ -26,3 +26,9 @@ export const BOOKER_HISTORY_DAYS = 180;
 
 /** Lookups at /my/bookings in one hour, per IP address and per email address. */
 export const LOOKUPS_PER_HOUR = 5;
+
+/** How far ahead someone can move in. Also stops a year typed in the Buddhist Era (2570). */
+export const MOVE_IN_WITHIN_YEARS = 1;
+
+/** Deposit slips a booker can send for one booking in 24 hours: each costs seconds of CPU. */
+export const SLIP_UPLOADS_PER_DAY = 10;

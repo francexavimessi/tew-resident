@@ -90,6 +90,7 @@ export const openLinks = (db: Queryable, bookingId: string) =>
 
 export const emailSession = (email: string): Booker => ({
   sessionId: 'test',
+  openedAt: new Date(),
   email,
   scope: 'EMAIL',
   bookingId: null,
@@ -147,6 +148,22 @@ export async function untilWaiting(pool: pg.Pool, count = 1): Promise<void> {
     );
     if ((rows[0]?.waiting ?? 0) >= count) return;
     if (Date.now() > deadline) throw new Error(`fewer than ${count} sessions wait for a lock`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+/** Until a session waits for a lock that the transaction `holder` has: this one, not an older wait. */
+export async function untilBlockedBy(pool: pg.Pool, holder: Transaction): Promise<void> {
+  const { rows } = await holder.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+  const deadline = Date.now() + 4_000;
+  for (;;) {
+    const blocked = await pool.query(
+      `SELECT 1 FROM pg_stat_activity
+       WHERE datname = current_database() AND $1::int = ANY (pg_blocking_pids(pid))`,
+      [rows[0]?.pid],
+    );
+    if (blocked.rows.length > 0) return;
+    if (Date.now() > deadline) throw new Error('nobody waits for this transaction');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }

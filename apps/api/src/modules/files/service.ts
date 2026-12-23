@@ -15,7 +15,7 @@ import {
   storeUpload,
   variantKey,
 } from '../../storage/uploads';
-import { canOpenPrivateFile, type FileActor } from './access';
+import { canOpenPrivateFile, type FileActor, isSlipOf, refusedFile } from './access';
 
 export type FileRow = typeof files.$inferSelect;
 
@@ -69,8 +69,8 @@ export interface FilesService {
   deleteFile(fileId: string): Promise<boolean>;
   /** A public picture (ROOM_PHOTO, DORM_IMAGE) at `size`, by Accept. Null means 404. */
   openPublic(fileId: string, size: string, accept: string | undefined): Promise<ServedFile | null>;
-  /** A private file that one of the actors may open (access.ts). Null, whatever the reason. */
-  openPrivate(fileId: string, actors: readonly FileActor[]): Promise<ServedFile | null>;
+  /** A private file that one of the actors may open. Throws what `refusedFile` says (access.ts). */
+  openPrivate(fileId: string, actors: readonly FileActor[]): Promise<ServedFile>;
   /** The branded placeholder at `size`, by Accept. Null means 404. */
   openPlaceholder(size: string, accept: string | undefined): Promise<ServedPlaceholder | null>;
 }
@@ -168,7 +168,7 @@ export function createFilesService({ db, storage, log = noLog }: FilesServiceDep
     },
 
     async openPrivate(fileId, actors) {
-      if (!isFileId(fileId)) return null;
+      if (actors.length === 0 || !isFileId(fileId)) throw refusedFile(actors, null);
       const [row] = await db
         .select({
           kind: files.kind,
@@ -178,10 +178,18 @@ export function createFilesService({ db, storage, log = noLog }: FilesServiceDep
         })
         .from(files)
         .where(eq(files.id, fileId));
-      if (!row || !actors.some((actor) => canOpenPrivateFile(actor, row))) return null;
+      if (!row) throw refusedFile(actors, null);
+      const booker = actors.find((actor) => actor.kind === 'BOOKER')?.booker;
+      const isBookersSlip =
+        row.kind === 'DEPOSIT_SLIP' && booker !== undefined && (await isSlipOf(db, booker, fileId));
+      const subject = { ...row, isBookersSlip };
+      if (!actors.some((actor) => canOpenPrivateFile(actor, subject))) {
+        throw refusedFile(actors, row.kind);
+      }
       // Private files have one variant: w1600.webp or qr.png for a picture, file.pdf for a PDF.
       const [variant] = row.variants;
-      return variant ? openVariant(fileId, row.storageKey, variant) : null;
+      const file = variant ? await openVariant(fileId, row.storageKey, variant) : null;
+      return file ?? Promise.reject(refusedFile(actors, null));
     },
 
     async openPlaceholder(size, accept) {

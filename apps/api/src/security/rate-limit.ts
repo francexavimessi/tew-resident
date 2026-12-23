@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import type { Queryable, Transaction } from '../db/client';
+import type { Database, Queryable, Transaction } from '../db/client';
 import { rateEvents } from '../db/schema';
 import { DomainError } from '../http/errors';
 import { clientNetwork } from './ip';
@@ -93,4 +93,25 @@ export async function takeRateLimits(
 /** Gives back events that turned out not to count. */
 export async function releaseRateEvents(db: Queryable, ids: readonly string[]): Promise<void> {
   await db.delete(rateEvents).where(inArray(rateEvents.id, [...ids]));
+}
+
+/**
+ * Counts an attempt before `work` that costs a lot, so that it is refused first. It stays counted
+ * when `work` refuses it, but not when it ends in a fault or finds the server busy (5xx).
+ */
+export async function countAttempt<T>(
+  db: Database,
+  take: () => Promise<readonly string[]>,
+  work: () => Promise<T>,
+): Promise<T> {
+  const events = await take();
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof DomainError) || error.status >= 500) {
+      // If this fails too, the attempt stays counted. What went wrong first is what is reported.
+      await releaseRateEvents(db, events).catch(() => undefined);
+    }
+    throw error;
+  }
 }

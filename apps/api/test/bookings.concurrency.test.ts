@@ -33,6 +33,7 @@ import {
   pause,
   releaseHeld,
   roomStatus,
+  untilBlockedBy,
   untilWaiting,
 } from './domain';
 import {
@@ -290,7 +291,12 @@ describe('two decisions about one booking', () => {
         return true;
       },
     };
-    const deps = { db, files: store, log: { warn: () => undefined } };
+    const deps = {
+      db,
+      files: store,
+      log: { warn: () => undefined },
+      hmacKey: TEST_HMAC_KEY,
+    };
     const attach = () =>
       attachDepositSlip(deps, emailSession(booking.contactEmail), booking.id, Buffer.from(''));
     expect(await race((tx) => lockRoom(tx, booking.roomId), [attach, attach])).toEqual([
@@ -344,7 +350,7 @@ describe('the end of a hold', () => {
     const log = { warn: () => undefined };
     const attach = () =>
       attachDepositSlip(
-        { db, files: store, log },
+        { db, files: store, log, hmacKey: TEST_HMAC_KEY },
         emailSession(booking.contactEmail),
         booking.id,
         Buffer.from(''),
@@ -482,7 +488,8 @@ describe('accounts', () => {
       tx.select().from(users).where(eq(users.id, user.id)).for('update'),
     );
     await held.commit();
-    await waiting(1); // The check-in now waits for the account.
+    // Not `waiting(1)`: that could still see the check-in wait for the room.
+    await untilBlockedBy(t.pool, closer.tx);
     const closed = outcomeOf(service().update(actor(adminId), user.id, { isActive: false }));
     await waiting(2);
     await closer.commit();

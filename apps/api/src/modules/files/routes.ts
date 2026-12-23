@@ -14,12 +14,12 @@ import { type FilesService, isFileId, type ServedFile } from './service';
  *   GET /api/files/:fileId         private files, by the access resolver; private, no-store, noindex
  *
  * Anything that is not served is 404: unknown ids, sizes, private files under /media, someone
- * else's file. /api/files answers 401 without an account, unless a booker may open the file.
+ * else's file. /api/files answers 401 to guests, and to bookers for the files of accounts.
  * Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,
  * and file names are `<fileId>.<ext>`.
  *
  * Mount with `app.register(filesRoutes, { files, resolveActors })` (no prefix: the paths are
- * absolute). Upload routes belong to the features that own the files (T19, T22, T25, T37, T38).
+ * absolute). Upload routes belong to the features that own the files (T19, T25, T37, T38).
  */
 export interface FilesRoutesOptions {
   files: FilesService;
@@ -116,14 +116,7 @@ export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, opti
       if (!isFileId(fileId)) throw notFound();
 
       const actors = await resolveActors(request, reply);
-      const file = actors.length === 0 ? null : await files.openPrivate(fileId, actors);
-      if (file) return sendFile(reply, file);
-      // To a booker, as to a guest, everything else is for accounts: the answer does not tell
-      // whether there is such a file. (T22: 404 for a deposit slip of someone else.)
-      if (!actors.some(({ kind }) => kind === 'ACCOUNT')) {
-        throw new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบก่อนเปิดไฟล์นี้');
-      }
-      throw notFound();
+      return sendFile(reply, await files.openPrivate(fileId, actors));
     },
   );
 

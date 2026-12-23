@@ -6,6 +6,7 @@ import { fullNameSchema, newPasswordSchema, USER_ROLES } from './auth';
 import {
   bodySchema,
   changesSchema,
+  choiceSchema,
   clearable,
   lineSchema,
   pageQueryShape,
@@ -19,10 +20,7 @@ import {
 export const usersQuerySchema = z.object({
   ...pageQueryShape,
   q: clearable(lineSchema(100)).optional(),
-  role: z.preprocess(
-    (value) => (value === '' ? undefined : value),
-    z.enum(USER_ROLES, { error: 'ประเภทบัญชีไม่ถูกต้อง' }).optional(),
-  ),
+  role: choiceSchema(USER_ROLES, 'ประเภทบัญชีไม่ถูกต้อง'),
 });
 
 /** POST: a new ADMIN. The API asks for at least MIN_ADMIN_PASSWORD_LENGTH characters. */

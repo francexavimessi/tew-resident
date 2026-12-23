@@ -4,7 +4,6 @@ import {
   VERIFICATION_MAX_ATTEMPTS,
   VERIFICATION_RESEND_SECONDS,
   VERIFICATION_RESENDS_PER_DAY,
-  LOOKUPS_PER_HOUR,
 } from '@tew-resident/shared/booking-rules';
 import { maskEmail } from '@tew-resident/shared/email';
 import type {
@@ -16,9 +15,9 @@ import { and, eq, gt, type SQL, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 
 import type { Database, Transaction } from '../../db/client';
-import { emailVerifications, outboxEvents, settings } from '../../db/schema';
+import { emailVerifications, outboxEvents } from '../../db/schema';
 import { DomainError, orNotFound } from '../../http/errors';
-import { createRateKeys, type RateLimit, takeRateLimits } from '../../security/rate-limit';
+import { createRateKeys, takeRateLimits } from '../../security/rate-limit';
 import {
   createToken,
   hashToken,
@@ -36,6 +35,7 @@ import {
   type VerificationHandlers,
   type VerifiedRequest,
 } from './handlers';
+import { requestLimits, type Requester } from './limits';
 
 /**
  * Requests that wait until their email address is proven (AC-46). The code and the link are made
@@ -50,6 +50,12 @@ import {
 export interface VerificationService {
   /** Check the captcha first. Throws RATE_LIMITED. */
   createRequest(request: NewRequest): Promise<VerificationRequested>;
+  /**
+   * Counts a request against all limits, the mail cap too, before work that costs a lot. Then call
+   * `createRequest` with `isCounted`. Returns the counted events, for `countAttempt`. Throws
+   * RATE_LIMITED.
+   */
+  countRequest(request: Requester): Promise<string[]>;
   /** Has a new code and link emailed. Throws NOT_FOUND, LINK_EXPIRED or RATE_LIMITED. */
   resend(id: string): Promise<VerificationRequested>;
   /** Throws NOT_FOUND, CODE_INVALID, CODE_LOCKED or CODE_EXPIRED. */
@@ -63,6 +69,8 @@ export type NewRequest = {
   /** Normalized (shared/email.ts). */
   email: string;
   ip: string;
+  /** `countRequest` has counted it. */
+  isCounted?: boolean;
 } & (
   | { purpose: 'LOOKUP' }
   | {
@@ -136,37 +144,17 @@ export function createVerificationService({
 }: VerificationServiceOptions): VerificationService {
   const keys = createRateKeys(hmacKey);
 
-  async function requestLimits(tx: Transaction, request: NewRequest): Promise<RateLimit[]> {
-    const { purpose, email, ip } = request;
-    let limit: Pick<RateLimit, 'kind' | 'max' | 'windowMinutes'>;
-    if (purpose === 'LOOKUP') {
-      limit = { kind: 'LOOKUP_REQUEST', max: LOOKUPS_PER_HOUR, windowMinutes: HOUR };
-    } else {
-      const [saved] = await tx
-        .select({ max: settings.bookingRequestsPerDay })
-        .from(settings)
-        .where(eq(settings.id, 1));
-      limit = {
-        kind: purpose === 'BOOKING' ? 'BOOKING_REQUEST' : 'VISIT_REQUEST',
-        max: orNotFound(saved).max,
-        windowMinutes: DAY,
-      };
-    }
-    return [
-      { ...limit, key: keys.email(email) },
-      { ...limit, key: keys.ip(ip) },
-    ];
-  }
-
   /**
    * Runs a transaction that has one verification email sent, decoys included. The cap comes last:
    * everyone shares its lock, which is now held for two short statements and the commit only.
    */
-  async function sending<T>(run: (tx: Transaction) => Promise<T>): Promise<T> {
+  async function sending<T>(
+    run: (tx: Transaction) => Promise<T>,
+  ): Promise<{ result: T; capEvents: string[] }> {
     try {
       return await db.transaction(async (tx) => {
         const result = await run(tx);
-        await takeRateLimits(tx, [
+        const capEvents = await takeRateLimits(tx, [
           {
             kind: 'CODE_SENT',
             key: hmacHex(hmacKey, 'rate:mail-cap', 'all'),
@@ -177,7 +165,7 @@ export function createVerificationService({
           if (!(error instanceof DomainError) || error.code !== 'RATE_LIMITED') throw error;
           throw new MailCapReached(error.retryAfter);
         });
-        return result;
+        return { result, capEvents };
       });
     } catch (error) {
       if (error instanceof MailCapReached) {
@@ -301,8 +289,7 @@ export function createVerificationService({
     async createRequest(request) {
       const { purpose, email, ip } = request;
       if (purpose !== 'LOOKUP' && !handlers[purpose]) throw new Error(`no handler for ${purpose}`);
-      return sending(async (tx) => {
-        await takeRateLimits(tx, await requestLimits(tx, request));
+      const store = async (tx: Transaction) => {
         const [row] = await tx
           .insert(emailVerifications)
           .values({
@@ -317,11 +304,24 @@ export function createVerificationService({
         const { id, createdAt } = orNotFound(row);
         await requestEmail(tx, id);
         return requested(id, email, createdAt);
+      };
+      if (request.isCounted) return db.transaction(store);
+      const { result } = await sending(async (tx) => {
+        await takeRateLimits(tx, await requestLimits(tx, keys, request));
+        return store(tx);
       });
+      return result;
     },
 
-    resend(id) {
-      return sending(async (tx) => {
+    async countRequest(request) {
+      const { result, capEvents } = await sending(async (tx) =>
+        takeRateLimits(tx, await requestLimits(tx, keys, request)),
+      );
+      return [...result, ...capEvents];
+    },
+
+    async resend(id) {
+      const { result } = await sending(async (tx) => {
         const {
           row,
           now,
@@ -356,6 +356,7 @@ export function createVerificationService({
         await requestEmail(tx, id);
         return requested(id, row.email, now);
       });
+      return result;
     },
 
     async confirmCode(id, code) {

@@ -233,7 +233,7 @@ describe('GET /api/files/:fileId (private files)', () => {
     expect(res.body).not.toContain('SENTINEL-OUTSIDE-STORAGE');
   });
 
-  describe('with a signed-in actor (the seam that T17/T19/T22 fill)', () => {
+  describe('with a signed-in actor (a stand-in for the sessions)', () => {
     it('lets the owner open their payment slip, privately', async () => {
       const owner = await createUser(t.db);
       const slip = await files.upload({

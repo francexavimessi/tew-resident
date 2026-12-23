@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { rateEvents } from '../src/db/schema';
 import { DomainError } from '../src/http/errors';
 import {
+  countAttempt,
   createRateKeys,
   type RateLimit,
   releaseRateEvents,
@@ -96,6 +97,21 @@ describe('takeRateLimits', () => {
     await releaseRateEvents(t.db, mine);
     expect(await t.db.$count(rateEvents)).toBe(1);
   });
+});
+
+it('countAttempt keeps what was refused, and gives back a fault or a busy server', async () => {
+  const run = (work: () => Promise<unknown>) =>
+    countAttempt(t.db, () => take(limit({ max: 9 })), work).catch((error: unknown) => error);
+  const counted = () => t.db.$count(rateEvents);
+  expect(await run(() => Promise.resolve('done'))).toBe('done');
+  expect(await counted()).toBe(1);
+  const refusal = new DomainError('UNSUPPORTED_FILE_TYPE', 'ก');
+  expect(await run(() => Promise.reject(refusal))).toBe(refusal);
+  expect(await counted()).toBe(2);
+  for (const error of [new DomainError('SERVER_BUSY', 'ก'), new Error('disk')]) {
+    expect(await run(() => Promise.reject(error))).toBe(error);
+    expect(await counted()).toBe(2);
+  }
 });
 
 describe('createRateKeys', () => {

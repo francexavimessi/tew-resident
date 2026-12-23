@@ -2,6 +2,7 @@ import { eq, type SQL, sql } from 'drizzle-orm';
 
 import type { Queryable } from '../../db/client';
 import { bookings, visits } from '../../db/schema';
+import { statusNow } from '../bookings/status';
 import type { Contact } from './policy';
 
 /** What admins see about a contact before they decide (AC-53). */
@@ -29,7 +30,7 @@ async function recordOf(db: Queryable, ofBookings: SQL, ofVisits: SQL): Promise<
       cancelledByBooker: count(
         sql`${bookings.status} = 'CANCELLED' AND ${bookings.cancelledBy} = 'BOOKER'`,
       ),
-      expired: count(eq(bookings.status, 'EXPIRED')),
+      expired: count(eq(statusNow, 'EXPIRED')),
       rejected: count(eq(bookings.status, 'REJECTED')),
     })
     .from(bookings)
