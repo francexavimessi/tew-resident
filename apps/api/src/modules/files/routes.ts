@@ -73,23 +73,28 @@ export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, opti
   app.addHook('onSend', fileSecurityHeaders);
 
   // Static segments win over parameters, so /media/placeholder/w480 never reaches the next route.
-  app.get<{ Params: { size: string } }>('/media/placeholder/:size', async (request, reply) => {
-    const { size } = request.params;
-    if (variesByAccept(size)) reply.header('vary', 'Accept');
+  app.get<{ Params: { size: string } }>(
+    '/media/placeholder/:size',
+    { config: { access: 'PUBLIC' } },
+    async (request, reply) => {
+      const { size } = request.params;
+      if (variesByAccept(size)) reply.header('vary', 'Accept');
 
-    const placeholder = await files.openPlaceholder(size, request.headers.accept);
-    if (!placeholder) throw notFound();
+      const placeholder = await files.openPlaceholder(size, request.headers.accept);
+      if (!placeholder) throw notFound();
 
-    reply.header('cache-control', CACHE_PLACEHOLDER).header('etag', placeholder.etag);
-    if (matchesEtag(request.headers['if-none-match'], placeholder.etag)) {
-      placeholder.stream.destroy();
-      return reply.code(304).send();
-    }
-    return sendFile(reply, placeholder);
-  });
+      reply.header('cache-control', CACHE_PLACEHOLDER).header('etag', placeholder.etag);
+      if (matchesEtag(request.headers['if-none-match'], placeholder.etag)) {
+        placeholder.stream.destroy();
+        return reply.code(304).send();
+      }
+      return sendFile(reply, placeholder);
+    },
+  );
 
   app.get<{ Params: { fileId: string; size: string } }>(
     '/media/:fileId/:size',
+    { config: { access: 'PUBLIC' } },
     async (request, reply) => {
       const { fileId, size } = request.params;
       if (variesByAccept(size)) reply.header('vary', 'Accept');
@@ -104,7 +109,7 @@ export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, opti
 
   app.get<{ Params: { fileId: string } }>(
     '/api/files/:fileId',
-    { onSend: privateHeaders },
+    { config: { access: 'FILE' }, onSend: privateHeaders },
     async (request, reply) => {
       const { fileId } = request.params;
       // A malformed id names no file for anyone, so it is 404 before authentication.

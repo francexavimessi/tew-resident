@@ -16,7 +16,9 @@ export interface FileActor {
 
 /**
  * The seam between the files routes and authentication: who is asking, or null for nobody. The app
- * uses resolveAccount; T22 adds booker sessions (DEPOSIT_SLIP) and T19 the PAYMENT_QR rules below.
+ * uses resolveAccount. The route has access FILE (http/guards.ts), so a resolver may read the
+ * account session and the booker session. T22 adds bookers (DEPOSIT_SLIP) and T19 the PAYMENT_QR
+ * rules below.
  */
 export type ActorResolver = (
   request: FastifyRequest,

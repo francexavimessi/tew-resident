@@ -394,7 +394,7 @@ describe('origin check (CSRF)', () => {
   });
 
   it('covers every route of the app, before the handler, and never trusts forwarded hosts', async () => {
-    api.app.post('/api/anything', () => ({ data: 'ran' }));
+    api.app.post('/api/anything', { config: { access: 'PUBLIC' } }, () => ({ data: 'ran' }));
     const post = (headers: Record<string, string | undefined>) =>
       api.request({ method: 'POST', url: '/api/anything', headers });
     expect((await post({})).statusCode).toBe(200);
@@ -567,7 +567,9 @@ describe('GET /api/files/:fileId with an account session', () => {
 });
 
 it('request.user cannot be read on a route that did not authenticate (T18)', async () => {
-  api.app.get('/api/careless', (request) => ({ data: request.user.id }));
+  api.app.get('/api/careless', { config: { access: 'PUBLIC' } }, (request) => ({
+    data: request.user.id,
+  }));
   const session = await api.login((await newResident()).email);
   expect((await api.request({ method: 'GET', url: '/api/careless', session })).statusCode).toBe(
     500,

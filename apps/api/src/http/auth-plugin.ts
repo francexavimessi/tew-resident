@@ -1,14 +1,10 @@
 import cookie from '@fastify/cookie';
-import type {
-  FastifyPluginCallback,
-  FastifyReply,
-  FastifyRequest,
-  onRequestAsyncHookHandler,
-} from 'fastify';
+import type { FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Queryable } from '../db/client';
 import { loadSession, readSessionToken, type SessionUser } from '../modules/auth/session';
 import { DomainError } from './errors';
+import { assertMayRead } from './guards';
 
 export interface AuthenticateOptions {
   /** Only for me, password and logout: usable while the password must be changed first. */
@@ -19,8 +15,8 @@ declare module 'fastify' {
   interface FastifyInstance {
     /**
      * The person behind the account session, read from the database now. Throws UNAUTHENTICATED,
-     * or PASSWORD_CHANGE_REQUIRED (AC-33). Every guard goes through here, so no route can forget
-     * the second.
+     * or PASSWORD_CHANGE_REQUIRED (AC-33). Every guard for accounts (guards.ts) goes through
+     * here, so no route can forget the second. A PUBLIC or BOOKER route may not call it.
      */
     authenticate(
       request: FastifyRequest,
@@ -50,6 +46,7 @@ const plugin: FastifyPluginCallback<{ db: Queryable }> = (app, { db }, done) => 
     },
   });
   app.decorate('authenticate', async (request, reply, options = {}) => {
+    assertMayRead('account', request.routeOptions.config);
     const token = readSessionToken(request);
     const user = token === null ? null : await loadSession(db, token);
     if (!user) throw new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบ');
@@ -67,15 +64,3 @@ const plugin: FastifyPluginCallback<{ db: Queryable }> = (app, { db }, done) => 
 
 /** Applies to the whole app, not only to routes inside the plugin (what fastify-plugin does). */
 export const authPlugin = Object.assign(plugin, { [Symbol.for('skip-override')]: true });
-
-/**
- * Guards for the `onRequest` option of a route. They run before the body is read and validated, so
- * a guest gets 401 whatever they send.
- */
-export const requireAuth: onRequestAsyncHookHandler = async (request, reply) => {
-  await request.server.authenticate(request, reply);
-};
-
-export const requireAuthForPasswordChange: onRequestAsyncHookHandler = async (request, reply) => {
-  await request.server.authenticate(request, reply, { allowPasswordChangePending: true });
-};

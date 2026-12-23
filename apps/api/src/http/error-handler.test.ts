@@ -16,22 +16,24 @@ const INTERNAL_MESSAGE = 'เกิดข้อผิดพลาด กรุ�
 /** A POST must come from the site (origin-check.ts): the default PUBLIC_SITE_URL. */
 const ORIGIN = { origin: 'http://localhost:3000' };
 
+const PUBLIC = { config: { access: 'PUBLIC' } } as const;
+
 function buildTestApp() {
   const logLines: string[] = [];
   const app = buildApp(env, {
     logDestination: { write: (line: string) => void logLines.push(line) },
   });
 
-  app.get('/boom', () => {
+  app.get('/boom', PUBLIC, () => {
     throw new Error('boom: internal detail /srv/app/secret.ts');
   });
-  app.get('/conflict', () => {
+  app.get('/conflict', PUBLIC, () => {
     throw new DomainError('ROOM_NOT_AVAILABLE', 'ห้องนี้ไม่ว่างแล้ว');
   });
-  app.get('/rate-limited', () => {
+  app.get('/rate-limited', PUBLIC, () => {
     throw new DomainError('RATE_LIMITED', 'ส่งคำขอบ่อยเกินไป', { retryAfter: 30 });
   });
-  app.get('/domain-fields', () => {
+  app.get('/domain-fields', PUBLIC, () => {
     throw new DomainError('VALIDATION', 'ข้อมูลไม่ถูกต้อง', {
       fields: { moveInDate: 'วันเข้าพักต้องไม่ใช่วันที่ผ่านมาแล้ว' },
     });
@@ -39,6 +41,7 @@ function buildTestApp() {
   app.post(
     '/validated',
     {
+      ...PUBLIC,
       schema: {
         body: z.object({
           name: z.string().min(1),
@@ -50,20 +53,20 @@ function buildTestApp() {
   );
   app.get(
     '/validated-query',
-    { schema: { querystring: z.object({ floor: z.coerce.number().int().min(1) }) } },
+    { ...PUBLIC, schema: { querystring: z.object({ floor: z.coerce.number().int().min(1) }) } },
     () => ({ data: 'ok' }),
   );
-  app.get('/parse-in-handler', () => {
+  app.get('/parse-in-handler', PUBLIC, () => {
     z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).parse({ month: 'December' });
     return { data: 'unreachable' };
   });
   app.get(
     '/bad-response',
-    { schema: { response: { 200: z.object({ id: z.string() }) } } },
+    { ...PUBLIC, schema: { response: { 200: z.object({ id: z.string() }) } } },
     // The handler breaks its own response schema on purpose.
     () => ({ id: 1, email: 'leak@example.test' }) as unknown as { id: string },
   );
-  app.get('/throws-string', () => {
+  app.get('/throws-string', PUBLIC, () => {
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- testing a non-Error throw
     throw 'plain string';
   });

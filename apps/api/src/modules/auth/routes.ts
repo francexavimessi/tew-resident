@@ -17,7 +17,6 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import type { Database } from '../../db/client';
-import { requireAuth, requireAuthForPasswordChange } from '../../http/auth-plugin';
 import { DomainError } from '../../http/errors';
 import { createAuthService } from './service';
 import {
@@ -55,6 +54,9 @@ const noStore: onSendHookHandler = (_request, reply, payload, done) => {
   done(null, payload);
 };
 
+/** What someone who must change their password first can still use (AC-33). */
+const PASSWORD_CHANGE_PENDING = { access: 'AUTH', allowPasswordChangePending: true } as const;
+
 const meResponse = dataEnvelope(meSchema);
 const nothing = dataEnvelope(z.null());
 
@@ -89,14 +91,17 @@ export const authRoutes: FastifyPluginCallback<AuthRoutesOptions> = (
 
   app.post(
     '/api/auth/login',
-    { schema: { body: loginRequestSchema, response: { 200: meResponse } } },
+    {
+      config: { access: 'PUBLIC' },
+      schema: { body: loginRequestSchema, response: { 200: meResponse } },
+    },
     async (request, reply) =>
       signIn(request, reply, await auth.login(request.body, clientOf(request))),
   );
 
   app.post(
     '/api/auth/logout',
-    { onRequest: requireAuthForPasswordChange, schema: { response: { 200: nothing } } },
+    { config: PASSWORD_CHANGE_PENDING, schema: { response: { 200: nothing } } },
     async (request, reply) => {
       await revokeSession(db, request.user.sessionId);
       clearSessionCookie(request, reply);
@@ -106,13 +111,16 @@ export const authRoutes: FastifyPluginCallback<AuthRoutesOptions> = (
 
   app.get(
     '/api/auth/me',
-    { onRequest: requireAuthForPasswordChange, schema: { response: { 200: meResponse } } },
+    { config: PASSWORD_CHANGE_PENDING, schema: { response: { 200: meResponse } } },
     (request) => toMe(request.user),
   );
 
   app.post(
     '/api/auth/password-reset/request',
-    { schema: { body: passwordResetRequestSchema, response: { 202: nothing } } },
+    {
+      config: { access: 'PUBLIC' },
+      schema: { body: passwordResetRequestSchema, response: { 202: nothing } },
+    },
     async (request, reply) => {
       await auth.requestReset(request.body.email, request.ip);
       return reply.code(202).send({ data: null });
@@ -121,7 +129,10 @@ export const authRoutes: FastifyPluginCallback<AuthRoutesOptions> = (
 
   app.post(
     '/api/auth/password-token',
-    { schema: { body: usePasswordTokenRequestSchema, response: { 200: meResponse } } },
+    {
+      config: { access: 'PUBLIC' },
+      schema: { body: usePasswordTokenRequestSchema, response: { 200: meResponse } },
+    },
     async (request, reply) => {
       const { token, password } = request.body;
       const session = await auth.consumePasswordToken(token, password, clientOf(request));
@@ -132,7 +143,7 @@ export const authRoutes: FastifyPluginCallback<AuthRoutesOptions> = (
   app.patch(
     '/api/me/profile',
     {
-      onRequest: requireAuth,
+      config: { access: 'AUTH' },
       schema: { body: profileUpdateSchema, response: { 200: meResponse } },
     },
     async (request, reply) => {
@@ -144,7 +155,7 @@ export const authRoutes: FastifyPluginCallback<AuthRoutesOptions> = (
   app.post(
     '/api/me/password',
     {
-      onRequest: requireAuthForPasswordChange,
+      config: PASSWORD_CHANGE_PENDING,
       schema: { body: changePasswordRequestSchema, response: { 200: meResponse } },
     },
     async (request, reply) => {

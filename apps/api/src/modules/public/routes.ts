@@ -50,6 +50,8 @@ const noStore: onSendHookHandler = (_request, reply, payload, done) => {
   done(null, payload);
 };
 
+const PUBLIC = { access: 'PUBLIC' } as const;
+
 const roomParamsSchema = z.object({ roomNumber: z.string() });
 
 export const publicRoutes: FastifyPluginCallback<PublicRoutesOptions> = (
@@ -62,19 +64,24 @@ export const publicRoutes: FastifyPluginCallback<PublicRoutesOptions> = (
   // Unknown /api/public/* paths get the same 404 body, with no-store like the rest.
   app.setNotFoundHandler(notFoundHandler);
 
-  app.get('/site', { schema: { response: { 200: dataEnvelope(publicSiteSchema) } } }, async () => ({
-    data: await getSite(db, indexable),
-  }));
+  app.get(
+    '/site',
+    { config: PUBLIC, schema: { response: { 200: dataEnvelope(publicSiteSchema) } } },
+    async () => ({
+      data: await getSite(db, indexable),
+    }),
+  );
 
   app.get(
     '/room-types',
-    { schema: { response: { 200: dataEnvelope(publicRoomTypesSchema) } } },
+    { config: PUBLIC, schema: { response: { 200: dataEnvelope(publicRoomTypesSchema) } } },
     async () => ({ data: await listRoomTypes(db) }),
   );
 
   app.get(
     '/rooms',
     {
+      config: PUBLIC,
       schema: {
         querystring: publicRoomsQuerySchema,
         response: { 200: dataEnvelope(publicRoomsSchema) },
@@ -86,6 +93,7 @@ export const publicRoutes: FastifyPluginCallback<PublicRoutesOptions> = (
   app.get(
     '/rooms/:roomNumber',
     {
+      config: PUBLIC,
       schema: {
         params: roomParamsSchema,
         response: { 200: dataEnvelope(publicRoomDetailSchema) },
@@ -103,6 +111,7 @@ export const publicRoutes: FastifyPluginCallback<PublicRoutesOptions> = (
   app.get(
     '/room-suggestions',
     {
+      config: PUBLIC,
       schema: {
         querystring: publicRoomSuggestionsQuerySchema,
         response: { 200: dataEnvelope(publicRoomSuggestionsSchema) },
@@ -113,7 +122,7 @@ export const publicRoutes: FastifyPluginCallback<PublicRoutesOptions> = (
 
   app.get(
     '/sitemap',
-    { schema: { response: { 200: dataEnvelope(publicSitemapSchema) } } },
+    { config: PUBLIC, schema: { response: { 200: dataEnvelope(publicSitemapSchema) } } },
     async () => ({ data: await getSitemap(db) }),
   );
 

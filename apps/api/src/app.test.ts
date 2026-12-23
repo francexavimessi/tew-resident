@@ -12,6 +12,8 @@ const ENV = {
   LOG_LEVEL: 'info',
 };
 
+const PUBLIC = { config: { access: 'PUBLIC' } } as const;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function buildTestApp(overrides: Record<string, string> = {}) {
@@ -19,11 +21,13 @@ function buildTestApp(overrides: Record<string, string> = {}) {
   const app = buildApp(loadEnv({ ...ENV, ...overrides }), {
     logDestination: { write: (line: string) => void logLines.push(line) },
   });
-  app.get('/ip', (request) => ({
+  app.get('/ip', PUBLIC, (request) => ({
     data: { ip: request.ip, host: request.host, protocol: request.protocol },
   }));
-  app.post('/echo-nothing', () => ({ data: 'ok' }));
-  app.get<{ Params: { id: string } }>('/things/:id', (request) => ({ data: request.params.id }));
+  app.post('/echo-nothing', PUBLIC, () => ({ data: 'ok' }));
+  app.get<{ Params: { id: string } }>('/things/:id', PUBLIC, (request) => ({
+    data: request.params.id,
+  }));
   const logs = () => logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
   return { app, logs, logLines };
 }

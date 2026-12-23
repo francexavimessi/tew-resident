@@ -4,7 +4,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Queryable, Transaction } from '../../db/client';
 import { rooms, sessions, tenancies, users } from '../../db/schema';
-import { createToken, hashToken } from '../../security/tokens';
+import { sessionCookie } from '../../http/session-cookie';
+import { createToken, hashToken, isToken } from '../../security/tokens';
 
 /**
  * Sessions of RESIDENT and ADMIN accounts (plan A1). This module does not care how a person proved
@@ -30,12 +31,8 @@ const COOKIE_SECONDS: Record<UserRole, number> = {
   RESIDENT: 400 * DAY_SECONDS,
 };
 
-/** Browsers accept a `__Host-` cookie only over https, from this exact host, with `Path=/`. */
-const SECURE_COOKIE = '__Host-tr_session';
-/** Over http, which is this machine only: browsers refuse Secure cookies there. */
-const LOCAL_COOKIE = 'tr_session';
+const cookie = sessionCookie('tr_session');
 
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_USER_AGENT_LENGTH = 255;
 
 /** Where a request comes from, kept with the session. */
@@ -79,7 +76,7 @@ export async function openSession(
  * session does not exist, has ended, or the account is closed. Renews the session when it is due.
  */
 export async function loadSession(db: Queryable, token: string): Promise<SessionUser | null> {
-  if (!TOKEN.test(token)) return null;
+  if (!isToken(token)) return null;
   const sessionId = hashToken(token);
   const [row] = await db
     .select({
@@ -148,36 +145,14 @@ export async function revokeUserSessions(
     );
 }
 
-/** `request.protocol` believes X-Forwarded-Proto only from TRUSTED_PROXIES. */
-function cookieFor(request: FastifyRequest) {
-  const secure = request.protocol === 'https';
-  return {
-    name: secure ? SECURE_COOKIE : LOCAL_COOKIE,
-    options: { path: '/', httpOnly: true, sameSite: 'lax', secure } as const,
-  };
-}
-
 /** Call it after the transaction of `openSession` has committed. */
 export function setSessionCookie(
   request: FastifyRequest,
   reply: FastifyReply,
   { token, role }: NewSession,
 ): void {
-  const { name, options } = cookieFor(request);
-  reply.setCookie(name, token, { ...options, maxAge: COOKIE_SECONDS[role] });
+  cookie.set(request, reply, token, COOKIE_SECONDS[role]);
 }
 
-export function clearSessionCookie(request: FastifyRequest, reply: FastifyReply): void {
-  const { name, options } = cookieFor(request);
-  reply.clearCookie(name, options);
-}
-
-/**
- * The token a request carries. The web server passes the visitor's cookie on over the internal
- * http network, so the `__Host-` name counts on http too: only an https page can have set it. The
- * plain name never counts on https, where a sibling domain could have planted it.
- */
-export function readSessionToken(request: FastifyRequest): string | null {
-  const local = request.protocol === 'https' ? undefined : request.cookies[LOCAL_COOKIE];
-  return request.cookies[SECURE_COOKIE] ?? local ?? null;
-}
+export const clearSessionCookie = cookie.clear;
+export const readSessionToken = cookie.read;

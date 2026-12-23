@@ -74,14 +74,21 @@ export const healthRoutes: FastifyPluginCallback<HealthRoutesOptions> = (
       running = undefined;
     }));
 
-  app.get('/api/health/live', { schema: { response: { 200: liveSchema } } }, () => ({
-    status: 'ok' as const,
-  }));
+  app.get(
+    '/api/health/live',
+    { config: { access: 'PUBLIC' }, schema: { response: { 200: liveSchema } } },
+    () => ({
+      status: 'ok' as const,
+    }),
+  );
 
   if (ping) {
     app.get(
       '/api/health',
-      { schema: { response: { 200: healthSchema, 503: healthSchema } } },
+      {
+        config: { access: 'PUBLIC' },
+        schema: { response: { 200: healthSchema, 503: healthSchema } },
+      },
       async (request, reply) => {
         try {
           await withTimeout(() => sharedPing(ping), timeoutMs);

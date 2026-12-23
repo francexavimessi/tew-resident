@@ -21,6 +21,11 @@ export function createToken(): NewToken {
   return { token, hash: hashToken(token) };
 }
 
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+/** Whether a value could be a token from `createToken`: anything else needs no lookup. */
+export const isToken = (value: string): boolean => TOKEN.test(value);
+
 /** SHA-256. Enough for random tokens, which cannot be guessed; codes and emails need an HMAC. */
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');

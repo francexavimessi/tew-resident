@@ -19,11 +19,13 @@ export interface TestApi {
   readonly logs: () => string;
   /** A request as the site's own pages send it: with `Origin`, through the HTTPS proxy. */
   request(options: {
-    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+    method: 'GET' | 'HEAD' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
     url: string;
     body?: object;
     /** The session token; sent as `__Host-tr_session`. */
     session?: string;
+    /** The booker session token; sent as `__Host-tr_booker`. */
+    booker?: string;
     ip?: string;
     /** Overrides; `undefined` removes a default header. */
     headers?: Record<string, string | undefined>;
@@ -49,12 +51,16 @@ export function createTestApi(db: Database, env: Record<string, string> = {}): T
   const api: TestApi = {
     app,
     logs: () => lines.join(''),
-    request({ method, url, body, session, ip = '203.0.113.10', headers = {} }) {
+    request({ method, url, body, session, booker, ip = '203.0.113.10', headers = {} }) {
+      const cookies = [
+        ...(session === undefined ? [] : [`__Host-tr_session=${session}`]),
+        ...(booker === undefined ? [] : [`__Host-tr_booker=${booker}`]),
+      ];
       const all = {
         origin: TEST_SITE_URL,
         'x-forwarded-for': ip,
         'x-forwarded-proto': 'https',
-        ...(session === undefined ? {} : { cookie: `__Host-tr_session=${session}` }),
+        ...(cookies.length === 0 ? {} : { cookie: cookies.join('; ') }),
         ...headers,
       };
       const sent = Object.fromEntries(

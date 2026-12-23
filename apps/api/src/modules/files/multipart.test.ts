@@ -52,7 +52,7 @@ function buildTestApp() {
   const app = buildApp(env, {
     logDestination: { write: (line: string) => void logLines.push(line) },
   });
-  app.post('/test-upload', async (request) => {
+  app.post('/test-upload', { config: { access: 'PUBLIC' } }, async (request) => {
     const upload = await readUpload(request);
     return { data: { size: upload.file?.length ?? null, fields: upload.fields } };
   });

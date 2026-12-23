@@ -84,3 +84,14 @@ export class DomainError extends Error {
     this.retryAfter = options.retryAfter;
   }
 }
+
+/**
+ * The row a query found, or 404. Ownership belongs in that query (`user_id = …`, `ownBookings`), so
+ * someone else's item gets the same answer as one that does not exist.
+ */
+export function orNotFound<T>(row: T | null | undefined): T {
+  if (row === null || row === undefined) {
+    throw new DomainError('NOT_FOUND', GENERIC_MESSAGES.NOT_FOUND);
+  }
+  return row;
+}

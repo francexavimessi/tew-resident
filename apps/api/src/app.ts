@@ -15,7 +15,9 @@ import type { DestinationStream } from 'pino';
 import type { Env } from './config/env';
 import type { Database } from './db/client';
 import { authPlugin } from './http/auth-plugin';
+import { bookerPlugin } from './http/booker-plugin';
 import { errorHandler, notFoundHandler } from './http/error-handler';
+import { createRouteGuards } from './http/guards';
 import { originCheck } from './http/origin-check';
 import { createLogger } from './log';
 import { authRoutes } from './modules/auth/routes';
@@ -90,6 +92,15 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
+  // Before any route: each must declare `config.access`, which puts its guard in front.
+  const guards = createRouteGuards();
+  app.decorate('routes', guards.routes);
+  app.addHook('onRoute', guards.onRoute);
+  app.addHook('onReady', (done) => {
+    guards.assertDeclared();
+    done();
+  });
+
   app.addHook('onRequest', (request, reply, done) => {
     reply.header('x-request-id', request.id);
     done();
@@ -117,6 +128,7 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       log: app.log,
     });
     void app.register(authPlugin, { db });
+    void app.register(bookerPlugin, { db });
     void app.register(authRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
     // /media/* for everyone; /api/files/* for the account session.
     void app.register(filesRoutes, { files, resolveActor: resolveAccount });
