@@ -513,6 +513,22 @@ describe('password emails', () => {
   });
 });
 
+describe('clock changes', () => {
+  it('sends a new delivery at once although the clock was set back after it was created', async () => {
+    const id = await createVerification();
+    await requestVerification(id);
+    const [event] = await t.db.select({ id: outboxEvents.id }).from(outboxEvents);
+    await t.db.insert(notificationDeliveries).values({
+      eventId: event!.id,
+      channel: 'email-verification',
+      nextAttemptAt: sql`now() + interval '1 minute'`,
+    });
+    const { mail, runOnce } = createTestNotifications(t.db);
+    expect(await runOnce()).toMatchObject({ sent: 1 });
+    expect(mail.messages).toHaveLength(1);
+  });
+});
+
 describe('outbox loop', () => {
   let loop: OutboxLoop | undefined;
   afterEach(async () => {

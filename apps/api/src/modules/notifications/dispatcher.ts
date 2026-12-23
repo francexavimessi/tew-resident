@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 
 import type { Database } from '../../db/client';
@@ -119,7 +119,11 @@ export function createDispatcher({
         .where(
           and(
             eq(notificationDeliveries.status, 'PENDING'),
-            sql`${notificationDeliveries.nextAttemptAt} <= now()`,
+            // The first attempt never waits, also when the server's clock was just set back.
+            or(
+              eq(notificationDeliveries.attempts, 0),
+              sql`${notificationDeliveries.nextAttemptAt} <= now()`,
+            ),
           ),
         )
         .orderBy(asc(notificationDeliveries.attempts), asc(notificationDeliveries.nextAttemptAt))
