@@ -196,8 +196,8 @@ describe('migrations', () => {
   it('apply to an empty database, and a second run changes nothing', async () => {
     const url = await createEmptyDatabase(databaseName());
 
-    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 3, total: 3 });
-    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 0, total: 3 });
+    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 4, total: 4 });
+    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 0, total: 4 });
 
     const [counts] = await query<{ settings: number; views: number }>(
       url,
@@ -212,8 +212,8 @@ describe('migrations', () => {
 
     const results = await Promise.all([migrateDatabase(url), migrateDatabase(url)]);
 
-    expect(results.map(({ applied }) => applied).sort()).toEqual([0, 3]);
-    expect(results.map(({ total }) => total)).toEqual([3, 3]);
+    expect(results.map(({ applied }) => applied).sort()).toEqual([0, 4]);
+    expect(results.map(({ total }) => total)).toEqual([4, 4]);
   });
 
   it('create every constraint and index named in the plan', async () => {
@@ -234,7 +234,7 @@ describe('migrations', () => {
   });
 });
 
-describe('0002 on a database with P1 data', () => {
+describe('0002 and 0003 on a database with P1 data', () => {
   const t = useTestDb();
 
   /** Every P1 table, parents before children. */
@@ -330,7 +330,7 @@ describe('0002 on a database with P1 data', () => {
     }
     expect(new Set(before.statuses.map(({ status }) => status as string)).size).toBe(4);
 
-    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 1, total: 3 });
+    await expect(migrateDatabase(url)).resolves.toEqual({ applied: 2, total: 4 });
 
     expect(await snapshot()).toEqual(before);
     expect(
@@ -395,7 +395,7 @@ describe('migrations that cannot get a lock', () => {
       expect(findPgError(error)?.code).toBe('55P03');
       expect(migrationExitCode(error)).toBe(MIGRATION_EXIT_CODES.LOCK_TIMEOUT);
 
-      await expect(migrateDatabase(url, options)).resolves.toEqual({ applied: 1, total: 4 });
+      await expect(migrateDatabase(url, options)).resolves.toEqual({ applied: 1, total: 5 });
     });
   });
 

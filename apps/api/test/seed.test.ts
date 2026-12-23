@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EnvError } from '../src/config/env';
 import { verifyPassword } from '../src/modules/auth/password';
 import { createFilesService, type FilesService } from '../src/modules/files/service';
+import { readAdminSchedule } from '../src/modules/visits/schedule.service';
 import {
   parseSeedConfig,
   readSeedConfig,
@@ -569,6 +570,59 @@ describe('seed config validation', () => {
     const example: SeedConfig = parseSeedConfig(await exampleJson());
     expect(example.floors).toHaveLength(5);
     expect(parseSeedConfig(JSON.parse(await readFile(ALT_PATH, 'utf8')))).toBeTruthy();
+  });
+
+  it('loads a schedule of viewings, and leaves the defaults without one', async () => {
+    const schedule = async () => {
+      const { visitsEnabled, slotMinutes, capacityPerSlot, horizonDays, hours, closures } =
+        await readAdminSchedule(t.db);
+      return { visitsEnabled, slotMinutes, capacityPerSlot, horizonDays, hours, closures };
+    };
+    // An older file has no such field.
+    const old: Record<string, unknown> = JSON.parse(await readFile(ALT_PATH, 'utf8'));
+    expect(old).not.toHaveProperty('visitSchedule');
+    await seedDatabase(deps(), parseSeedConfig(old), { photos: false });
+    const defaults = { slotMinutes: 30, capacityPerSlot: 2, horizonDays: 14 };
+    expect(await schedule()).toEqual({
+      visitsEnabled: false,
+      ...defaults,
+      hours: [],
+      closures: [],
+    });
+    await t.db.execute(sql`TRUNCATE floors, rooms, room_types, amenities, room_tags CASCADE`);
+    const visitSchedule = {
+      capacityPerSlot: 3,
+      hours: [
+        { days: [6, 0], from: '09:00', to: '12:00' },
+        { days: [6], from: '13:00', to: '15:00' },
+      ],
+      closures: [{ date: '2030-01-01', note: 'ปีใหม่' }],
+    };
+    await seedDatabase(deps(), parseSeedConfig({ ...old, visitSchedule }), { photos: false });
+    expect(await schedule()).toEqual({
+      visitsEnabled: true,
+      ...defaults,
+      capacityPerSlot: 3,
+      hours: [
+        { weekday: 0, startTime: '09:00', endTime: '12:00' },
+        { weekday: 6, startTime: '09:00', endTime: '12:00' },
+        { weekday: 6, startTime: '13:00', endTime: '15:00' },
+      ],
+      closures: [{ date: '2030-01-01', note: 'ปีใหม่' }],
+    });
+  });
+
+  it('refuses a schedule of viewings that the back office would refuse', async () => {
+    const issues = async (visitSchedule: object) =>
+      issuesOf({ ...(await exampleJson()), visitSchedule });
+    const range = { days: [1], from: '10:00', to: '12:00' };
+    expect(await issues({ hours: [range, { ...range, from: '11:00' }] })).toContain(
+      'visitSchedule.hours',
+    );
+    expect(await issues({ slotMinutes: 150, hours: [range] })).toContain('visitSchedule.hours');
+    expect(await issues({ hours: [], capacityPerSlot: 21 })).toContain(
+      'visitSchedule.capacityPerSlot',
+    );
   });
 
   it('refuses a range of an unknown room type', async () => {

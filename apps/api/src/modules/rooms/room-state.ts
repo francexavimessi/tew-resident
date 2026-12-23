@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { Database, Queryable, Transaction } from '../../db/client';
 import { lockRoom } from '../../db/room-lock';
@@ -27,24 +27,30 @@ export async function readRoomState(tx: Transaction, roomId: string) {
 }
 
 /**
- * The live room with this number, in any letter case, and its status at this moment, or undefined.
- * Nothing is locked: this only saves work that would be in vain.
+ * The live rooms with these numbers, in any letter case, and their status at this moment. Nothing
+ * is locked: this only saves work that would be in vain.
  */
-export async function findRoomByNumber(db: Queryable, number: string) {
-  const [room] = await db
-    .select({ id: rooms.id, status: roomStatusView.status })
+export async function findRoomsByNumber(db: Queryable, numbers: readonly string[]) {
+  return db
+    .select({ id: rooms.id, number: rooms.number, status: roomStatusView.status })
     .from(rooms)
     .innerJoin(roomStatusView, eq(roomStatusView.roomId, rooms.id))
     .innerJoin(floors, eq(floors.id, rooms.floorId))
     .where(
       and(
-        eq(sql`lower(${rooms.number})`, number.toLowerCase()),
+        inArray(
+          sql`lower(${rooms.number})`,
+          numbers.map((number) => number.toLowerCase()),
+        ),
         isNull(rooms.archivedAt),
         isNull(floors.archivedAt),
       ),
     );
-  return room;
 }
+
+/** The one with this number, or undefined. */
+export const findRoomByNumber = async (db: Queryable, number: string) =>
+  (await findRoomsByNumber(db, [number]))[0];
 
 /**
  * AVAILABLE ↔ MAINTENANCE (AC-17). Does nothing when the room is that already. Throws NOT_FOUND, or

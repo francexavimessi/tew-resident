@@ -4,6 +4,7 @@ import { VERIFICATION_CODE_LENGTH } from '../booking-rules';
 import { emailSchema } from '../email';
 import { bodySchema } from './fields';
 import { publicRoomCardSchema } from './public';
+import { MAX_NEXT_SLOTS, visitSlotSchema } from './visit-slots';
 
 /**
  * Contract of email verification, `/api/public/booker-lookup`, manage links and the booker session
@@ -55,6 +56,7 @@ export const REFUSED_OUTCOMES = [
   'ACTIVE_BOOKING_EXISTS',
   'BOOKING_COOLDOWN',
   'ACTIVE_VISIT_EXISTS',
+  /** Full, or no longer offered. */
   'SLOT_FULL',
   'DEPOSIT_SLIP_REQUIRED',
   /** What was asked for is no longer possible, such as a move-in date that has passed. */
@@ -80,6 +82,8 @@ export const confirmationSchema = z
     retryAfter: z.int().min(1).optional(),
     /** Rooms to book instead, with ROOM_NOT_AVAILABLE. */
     alternatives: z.array(publicRoomCardSchema).max(MAX_ALTERNATIVE_ROOMS).optional(),
+    /** Free slots to choose instead, with SLOT_FULL, by time. Empty: there are none. */
+    nextSlots: z.array(visitSlotSchema).max(MAX_NEXT_SLOTS).optional(),
   })
   .strict();
 

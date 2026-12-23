@@ -116,7 +116,7 @@ export function createEmailBookerChannel({
   ): Promise<Prepared> {
     const visit = await loadVisit(tx, id);
     if (!visit) return NOT_FOUND;
-    const { startsAt, roomNumbers, contactEmail: to } = visit;
+    const { startsAt, roomNumbers, rescheduledFrom: previousStartsAt, contactEmail: to } = visit;
     const data = { startsAt, roomNumbers };
 
     if (type === 'VISIT_CANCELLED_BY_BOOKER' || type === 'VISIT_CANCELLED_BY_ADMIN') {
@@ -133,7 +133,7 @@ export function createEmailBookerChannel({
       case 'VISIT_CONFIRMED':
         return { to, content: visitConfirmedMail(dorm, open) };
       case 'VISIT_RESCHEDULED':
-        return { to, content: visitRescheduledMail(dorm, open) };
+        return { to, content: visitRescheduledMail(dorm, { ...open, previousStartsAt }) };
       default:
         throw new Error(`no visit email for ${type}`);
     }

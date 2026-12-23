@@ -1,0 +1,1 @@
+ALTER TABLE "visits" ADD COLUMN "rescheduled_from" timestamp with time zone;

@@ -9,13 +9,18 @@ import { floors, users } from './schema';
  *
  *   1. the row of the verification request     verification/service.ts
  *   2. the email                               lockEmail
- *   3. the visit slot, then the visit          T23
+ *   3. the schedule of viewings, then slots    lockVisitSchedule, visits/place.ts
+ *      by start, then the visit                visits/transition.ts, bookings/service.ts
  *   4. the floor, by id if there are several   lockFloors, keepLiveFloor
  *   5. the room, by id if there are several    lockRoom (room-lock.ts), rooms/removal.ts
  *   6. bookings and tenancies, bookings by id  the guarded UPDATE, expire.ts
  *   7. the room type, then tags by id, then    rooms/choices.ts, catalog/choose-amenities.ts,
  *      amenities by id                         rooms/photos.service.ts
  *   8. accounts: admins by id, then residents  lockActingAdmin, tenancies/account.ts, users/service.ts
+ *
+ * 3: whoever puts a visit into a slot shares the schedule and locks the slot; whoever changes the
+ * schedule has it alone. So a visit is either made by the old schedule, and the change sees it, or
+ * by the new one. What only ends or confirms a visit locks the visit and nothing before it.
  *
  * 4: whoever removes or restores a floor locks it FOR UPDATE; whoever puts a room on it keeps it
  * there with KEY SHARE. So a room that comes to a floor is either seen by the removal, or finds the
@@ -38,6 +43,22 @@ import { floors, users } from './schema';
 export async function lockEmail(tx: Transaction, email: string): Promise<void> {
   const key = `email:${email.toLowerCase()}`;
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+}
+
+/**
+ * The schedule of viewings (3), until `tx` ends: `exclusive` to change it, `share` to put a visit
+ * into one of its slots. Read the schedule after this, not before.
+ */
+export async function lockVisitSchedule(
+  tx: Transaction,
+  mode: 'share' | 'exclusive',
+): Promise<void> {
+  const key = sql`hashtextextended('visit-schedule', 0)`;
+  await tx.execute(
+    mode === 'share'
+      ? sql`SELECT pg_advisory_xact_lock_shared(${key})`
+      : sql`SELECT pg_advisory_xact_lock(${key})`,
+  );
 }
 
 /** Before the account of somebody else (8). Keeps the admin from being closed, not from acting. */

@@ -131,3 +131,10 @@ export const readOwnBooking = async (
   booker: Booker,
   id: string,
 ): Promise<BookerBooking> => orNotFound((await readBookings(db, ownBookings(booker, id)))[0]);
+
+/** Throws NOT_FOUND for a visit that is not theirs. */
+export const readOwnVisit = async (
+  db: Queryable,
+  booker: Booker,
+  id: string,
+): Promise<BookerVisit> => orNotFound((await readVisits(db, ownVisits(booker, id)))[0]);

@@ -8,6 +8,14 @@ import {
   RoomNumberingError,
   roomNumbersFor,
 } from '@tew-resident/shared/room-numbering';
+import {
+  VISIT_CAPACITY,
+  VISIT_HORIZON_DAYS,
+  VISIT_SLOT_MINUTES,
+  type VisitScheduleChanges,
+  visitScheduleChangesSchema,
+} from '@tew-resident/shared/schemas/visits';
+import { rangeShorterThanSlot } from '@tew-resident/shared/visit-slots';
 import { z } from 'zod';
 
 /**
@@ -123,6 +131,21 @@ const roomExtrasSchema = z
   })
   .strict();
 
+/** Viewings (AC-54). What is left out has the default of the database. */
+const visitScheduleSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    slotMinutes: z.int().min(VISIT_SLOT_MINUTES.min).max(VISIT_SLOT_MINUTES.max).default(30),
+    capacityPerSlot: z.int().min(VISIT_CAPACITY.min).max(VISIT_CAPACITY.max).default(2),
+    horizonDays: z.int().min(VISIT_HORIZON_DAYS.min).max(VISIT_HORIZON_DAYS.max).default(14),
+    /** The same hours for some days of the week; 0 is Sunday. A day can have several ranges. */
+    hours: z.array(
+      z.object({ days: z.array(z.int().min(0).max(6)).min(1), from: text, to: text }).strict(),
+    ),
+    closures: z.array(z.object({ date: z.iso.date(), note: optionalText }).strict()).default([]),
+  })
+  .strict();
+
 const baseConfigSchema = z
   .object({
     dorm: z
@@ -171,6 +194,7 @@ const baseConfigSchema = z
       })
       .strict()
       .default({}),
+    visitSchedule: visitScheduleSchema.optional(),
     nearbyPlaces: z
       .array(
         z
@@ -298,6 +322,37 @@ function duplicatesOf(values: readonly string[]): string[] {
   return [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
 }
 
+type VisitScheduleConfig = NonNullable<RawConfig['visitSchedule']>;
+
+/** As the back office would send it. */
+export const plannedVisitSchedule = ({ enabled, hours, closures, ...rest }: VisitScheduleConfig) =>
+  ({
+    ...rest,
+    visitsEnabled: enabled,
+    hours: hours.flatMap(({ days, from, to }) =>
+      days.map((weekday) => ({ weekday, startTime: from, endTime: to })),
+    ),
+    closures: closures.map(({ date, note }) => ({ date, note: note ?? null })),
+  }) satisfies VisitScheduleChanges;
+
+function checkVisitSchedule(
+  config: VisitScheduleConfig,
+  issue: (path: string[], message: string) => void,
+): void {
+  const schedule = plannedVisitSchedule(config);
+  const { error } = visitScheduleChangesSchema.safeParse(schedule);
+  // One range of the file becomes several, so the place in the list would mislead.
+  for (const { path, message } of error?.issues ?? []) {
+    issue(['visitSchedule', String(path[0])], message);
+  }
+  if (error) return;
+  const short = rangeShorterThanSlot(schedule);
+  if (short) {
+    const range = `${short.startTime}–${short.endTime}`;
+    issue(['visitSchedule', 'hours'], `ช่วง ${range} สั้นกว่าความยาวรอบ`);
+  }
+}
+
 function checkReferences(config: RawConfig, context: z.RefinementCtx): void {
   const issue = (path: (string | number)[], message: string) =>
     context.addIssue({ code: 'custom', path, message });
@@ -345,6 +400,8 @@ function checkReferences(config: RawConfig, context: z.RefinementCtx): void {
       }
     }),
   );
+
+  if (config.visitSchedule) checkVisitSchedule(config.visitSchedule, issue);
 
   const { rooms, errors } = expandRanges(config);
   for (const { path, message } of errors) issue(path, message);

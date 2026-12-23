@@ -31,6 +31,7 @@ const booking = {
   depositSatang: 900_000,
 };
 const visit = { startsAt: new Date('2026-12-20T03:00:00Z'), roomNumbers: ['301', '302'] };
+const previousStartsAt = new Date('2026-12-19T06:30:00Z');
 const holdExpiresAt = new Date('2026-12-25T03:00:00Z');
 const EVIL = '<img src=x onerror="alert(1)">&\'';
 
@@ -56,7 +57,7 @@ function renderAll(dorm: DormIdentity, text: string): Record<string, MailContent
     bookingExpired: bookingExpiredMail(dorm, { ...b, roomsUrl }),
     visitReceived: visitReceivedMail(dorm, { ...v, manageUrl }),
     visitConfirmed: visitConfirmedMail(dorm, { ...v, manageUrl }),
-    visitRescheduled: visitRescheduledMail(dorm, { ...v, manageUrl }),
+    visitRescheduled: visitRescheduledMail(dorm, { ...v, previousStartsAt, manageUrl }),
     visitCancelled: visitCancelledMail(dorm, { ...v, byBooker: false, reason: text, roomsUrl }),
     setPassword: setPasswordMail(dorm, { url: `${SITE}/set-password#token=set-token` }),
     resetPassword: resetPasswordMail(dorm, { url: `${SITE}/reset-password#token=reset-token` }),
@@ -119,6 +120,7 @@ describe('email templates', () => {
     expect(plain.bookingReceived?.text).toContain('4,500 บาท');
     expect(plain.bookingReceived?.text).toContain('25 ธ.ค. 2569 10:00 น.');
     expect(plain.visitRescheduled?.text).toContain('20 ธ.ค. 2569 10:00 น.');
+    expect(plain.visitRescheduled?.text).toContain('19 ธ.ค. 2569 13:30 น.');
     expect(visitReceivedMail(DORM, { ...visit, manageUrl }).text).toContain('301, 302');
   });
 

@@ -78,6 +78,8 @@ export const visits = pgTable(
     slotId: uuid('slot_id')
       .notNull()
       .references(() => visitSlots.id, { onDelete: 'restrict' }),
+    /** The start it had before an admin last moved it; the email about that shows both times. */
+    rescheduledFrom: timestamptz('rescheduled_from'),
     status: visitStatus('status').notNull().default('REQUESTED'),
     contactName: text('contact_name').notNull(),
     /** Normalized (trim + lowercase) by the app before it is stored. */

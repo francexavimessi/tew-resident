@@ -8,8 +8,8 @@ import type { Transaction } from '../../db/client';
 import { DomainError } from '../../http/errors';
 
 /**
- * What happens once an email is proven (AC-46). Bookings (bookings/confirm.ts) and visits (T23)
- * each give one handler to `buildApp`; a lookup needs none.
+ * What happens once an email is proven (AC-46). Bookings (bookings/confirm.ts) and visits
+ * (visits/confirm.ts) each give one handler to `buildApp`; a lookup needs none.
  *
  * A handler runs in the transaction that uses up the request, so both are saved or neither is, and
  * it runs at most once for a request. The transaction holds the row of the request, the first in
@@ -55,7 +55,7 @@ export interface VerifiedRequest {
   verifiedAt: Date;
 }
 
-type RefusalDetails = Pick<Confirmation, 'alternatives'>;
+type RefusalDetails = Pick<Confirmation, 'alternatives' | 'nextSlots'>;
 
 export type Refusal = RefusalDetails & {
   outcome: RefusedOutcome;

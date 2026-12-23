@@ -104,3 +104,6 @@ export const notificationEventType = pgEnum('notification_event_type', [
 
 /** Booking statuses that hold a room and count towards "one active booking per email". */
 export const ACTIVE_BOOKING_STATUSES = ['PENDING', 'APPROVED'] as const;
+
+/** Visit statuses that take a place in their slot; until its end, "one upcoming visit per email". */
+export const ACTIVE_VISIT_STATUSES = ['REQUESTED', 'CONFIRMED'] as const;

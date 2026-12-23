@@ -13,6 +13,7 @@ import {
   notifications,
   passwordTokens,
   settings,
+  visits,
 } from '../src/db/schema';
 import { blockContact } from '../src/modules/contacts/blocklist.service';
 import { createToken, hashVerificationCode } from '../src/security/tokens';
@@ -33,10 +34,12 @@ import {
   createRoomType,
   createTenancy,
   createUser,
+  createVisit,
   type FileRow,
 } from './factories';
 import { png } from './fixtures/files';
 import { TEST_HMAC_KEY } from './mail-capture';
+import { directVisit, moveSlot, openSchedule, slotOn, visitForm, withRoom } from './visit-client';
 
 /**
  * The authorization matrix (AC-8): who gets what from every route of the API. A route without a
@@ -215,6 +218,14 @@ const approvedBooking = async ({ db }: World) => ({
   params: { id: (await createBooking(db, { status: 'APPROVED' })).id },
 });
 
+const ownVisit = ({ visit }: World) => ({ params: { id: visit.id } });
+const startedVisit = async (world: World) => {
+  await moveSlot(world.db, world.visit, -5, 25);
+  return ownVisit(world);
+};
+/** Room for the visits of all actors in one slot. */
+const wideOpen = (db: World['db']) => openSchedule(db, { visitCapacityPerSlot: 20 });
+
 const ownRoom = ({ room }: World) => ({ params: { id: room.id } });
 const unusedRoom = async ({ db }: World) => ({ params: { id: (await createRoom(db)).id } });
 const emptyFloor = async ({ db }: World) => ({ params: { id: (await createFloor(db)).id } });
@@ -285,6 +296,24 @@ export const MATRIX: MatrixRow[] = [
       return multipartForm({ fields: await requestForm(db, number, { contactEmail }) });
     },
   },
+  {
+    route: 'GET /api/public/visit-slots',
+    ...forEveryone(200),
+    request: async ({ db }) => {
+      await wideOpen(db);
+      return {};
+    },
+  },
+  {
+    route: 'POST /api/public/visit-requests',
+    ...forEveryone(202),
+    request: async ({ db }) => {
+      await wideOpen(db);
+      const contactEmail = `${randomUUID()}@example.test`;
+      const { number } = await createRoom(db);
+      return { payload: visitForm(await slotOn(db), [number], { contactEmail }) };
+    },
+  },
   { route: 'GET /api/booker/session', ...forBookers(200) },
   { route: 'POST /api/booker/logout', ...forBookers(200) },
   { route: 'GET /api/booker/items', ...forBookers(200) },
@@ -316,6 +345,35 @@ export const MATRIX: MatrixRow[] = [
       },
     ];
   }),
+  {
+    route: 'POST /api/booker/visits',
+    ...forEmailBookers(201),
+    request: async ({ db, visit }) => {
+      await wideOpen(db);
+      await db.update(visits).set({ status: 'ATTENDED' }).where(eq(visits.id, visit.id));
+      return { payload: directVisit(await slotOn(db), [(await createRoom(db)).number]) };
+    },
+  },
+  {
+    route: 'POST /api/booker/visits/:id/cancel',
+    ...forBookers(200),
+    bookerItem: 'visit',
+    request: ownVisit,
+  },
+  {
+    route: 'POST /api/booker/visits/:id/cancel',
+    note: "someone else's",
+    ...forBookers(404),
+    bookerItem: 'visit',
+    request: async ({ db }) => ({ params: { id: (await createVisit(db)).id } }),
+  },
+  {
+    route: 'POST /api/booker/visits/:id/cancel',
+    note: 'the own visit with the link of a booking',
+    access: 'BOOKER',
+    statuses: statuses(401, 404, 200, 401, 401, 401),
+    request: ownVisit,
+  },
 
   // Files. Who may open a private one depends on its kind (modules/files/access.ts).
   {
@@ -642,6 +700,42 @@ export const MATRIX: MatrixRow[] = [
         startElectricReading: 0,
       },
     }),
+  },
+  // Back office: viewings
+  { route: 'GET /api/admin/settings/visit-schedule', ...forAdmins(200) },
+  {
+    route: 'PUT /api/admin/settings/visit-schedule',
+    ...forAdmins(200),
+    request: () => ({ payload: { visitsEnabled: true } }),
+  },
+  { route: 'GET /api/admin/visits', ...forAdmins(200) },
+  { route: 'GET /api/admin/visits/:id', ...forAdmins(200), request: ownVisit },
+  { route: 'POST /api/admin/visits/:id/confirm', ...forAdmins(200), request: ownVisit },
+  {
+    route: 'POST /api/admin/visits/:id/reschedule',
+    ...forAdmins(200),
+    request: async (world) => {
+      await wideOpen(world.db);
+      return { ...ownVisit(world), payload: { slotStartsAt: await slotOn(world.db) } };
+    },
+  },
+  {
+    route: 'POST /api/admin/visits/:id/cancel',
+    ...forAdmins(200),
+    request: (world) => ({ ...ownVisit(world), payload: { reason: 'ก' } }),
+  },
+  { route: 'POST /api/admin/visits/:id/attended', ...forAdmins(200), request: startedVisit },
+  { route: 'POST /api/admin/visits/:id/no-show', ...forAdmins(200), request: startedVisit },
+  {
+    route: 'POST /api/admin/visits/:id/book',
+    ...forAdmins(201),
+    request: async (world) => {
+      const { db, booking, visit } = world;
+      await db.update(bookings).set({ status: 'EXPIRED' }).where(eq(bookings.id, booking.id));
+      await db.update(visits).set({ status: 'ATTENDED' }).where(eq(visits.id, visit.id));
+      const payload = { roomId: (await withRoom(db, visit)).id, moveInDate: await day(db, 1) };
+      return { ...ownVisit(world), payload };
+    },
   },
   { route: 'GET /api/admin/tenancies', ...forAdmins(200) },
   {

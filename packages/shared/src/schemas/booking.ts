@@ -52,7 +52,7 @@ export const bookingDetailsShape = {
 export const storedBookingSchema = z.object({ roomId: idSchema, ...bookingDetailsShape });
 
 const INVALID_ROOM = 'เลขห้องไม่ถูกต้อง';
-const roomNumberSchema = z
+export const roomNumberSchema = z
   .string({ error: INVALID_ROOM })
   .trim()
   .regex(ROOM_NUMBER_PATTERN, INVALID_ROOM);

@@ -5,7 +5,7 @@ import type { Queryable } from '../src/db/client';
 /**
  * Cross-table rules that single-table constraints cannot express (plan A3, "Invariant"). Domain
  * tests call `assertInvariants(db)` after each scenario. Later phases add their rules here
- * (viewings, email verifications, bills). Each query returns the ids that break the rule; reports
+ * (email verifications, bills). Each query returns the ids that break the rule; reports
  * carry ids only, never contact details.
  */
 const INVARIANTS: { name: string; description: string; query: SQL }[] = [
@@ -37,6 +37,19 @@ const INVARIANTS: { name: string; description: string; query: SQL }[] = [
         AND (EXISTS (SELECT 1 FROM bookings b
                      WHERE b.room_id = r.id AND b.status IN ('PENDING', 'APPROVED'))
           OR EXISTS (SELECT 1 FROM tenancies t WHERE t.room_id = r.id AND t.status = 'ACTIVE'))`,
+  },
+  {
+    name: 'email_with_several_upcoming_visits',
+    description: 'email has more than one REQUESTED or CONFIRMED visit whose slot is not over',
+    query: sql`
+      SELECT v.id
+      FROM (
+        SELECT v.id, count(*) OVER (PARTITION BY lower(v.contact_email)) AS upcoming
+        FROM visits v
+        JOIN visit_slots s ON s.id = v.slot_id
+        WHERE v.status IN ('REQUESTED', 'CONFIRMED') AND s.ends_at > now()
+      ) v
+      WHERE v.upcoming > 1`,
   },
 ];
 

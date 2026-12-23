@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 
 import { rooms, users } from '../../src/db/schema';
 import { useTestDb } from '../db';
-import { createAdmin, createBooking, createRoom, createTenancy } from '../factories';
+import { createAdmin, createBooking, createRoom, createTenancy, createVisit } from '../factories';
 import { assertInvariants, findInvariantViolations } from '../invariants';
+import { moveSlot } from '../visit-client';
 
 const t = useTestDb();
 
@@ -52,6 +53,21 @@ describe('invariants', () => {
       .where(eq(rooms.id, booking.roomId));
     expect(await findInvariantViolations(t.db)).toEqual([
       expect.objectContaining({ invariant: 'archived_room_in_use', ids: [booking.roomId] }),
+    ]);
+  });
+
+  it('report an email with two upcoming visits, but not one that is over or cancelled', async () => {
+    const contactEmail = 'visitor@example.test';
+    const first = await createVisit(t.db, { contactEmail });
+    await createVisit(t.db, { contactEmail, status: 'CANCELLED' });
+    await moveSlot(t.db, await createVisit(t.db, { contactEmail }), -60, -30);
+    expect(await findInvariantViolations(t.db)).toEqual([]);
+    const second = await createVisit(t.db, { contactEmail: 'VISITOR@example.test' });
+    expect(await findInvariantViolations(t.db)).toEqual([
+      expect.objectContaining({
+        invariant: 'email_with_several_upcoming_visits',
+        ids: [first.id, second.id].sort(),
+      }),
     ]);
   });
 

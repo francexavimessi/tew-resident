@@ -48,6 +48,10 @@ import { usersRoutes } from './modules/users/routes';
 import type { VerificationHandlers } from './modules/verification/handlers';
 import { verificationRoutes } from './modules/verification/routes';
 import { createVerificationService } from './modules/verification/service';
+import { adminVisitRoutes } from './modules/visits/admin-routes';
+import { bookerVisitRoutes } from './modules/visits/booker-routes';
+import { confirmVisitRequest } from './modules/visits/confirm';
+import { publicVisitRoutes } from './modules/visits/public-routes';
 import { createLocalStorageDriver } from './storage/local-driver';
 
 /** Ids from the web app or Caddy are kept only if they are short and plain; otherwise a new UUID. */
@@ -85,7 +89,7 @@ export interface BuildAppOptions {
   captcha?: CaptchaVerifier;
   /**
    * What a proven email does for bookings and visits. Tests pass their own; the default is the
-   * real one of each (T23 adds the one for visits).
+   * real one of each.
    */
   verificationHandlers?: VerificationHandlers;
   /** Test hooks for /api/health: a different ping or time limit. */
@@ -168,7 +172,11 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       db,
       hmacKey: env.AUTH_HMAC_KEY,
       mailHourlyCap: env.MAIL_HOURLY_CAP,
-      handlers: { BOOKING: confirmBooking, ...options.verificationHandlers },
+      handlers: {
+        BOOKING: confirmBooking,
+        VISIT: confirmVisitRequest,
+        ...options.verificationHandlers,
+      },
       log: app.log,
     });
     void app.register(authPlugin, { db });
@@ -190,6 +198,9 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
     void app.register(publicBookingRoutes, intake);
     void app.register(bookerBookingRoutes, intake);
     void app.register(adminBookingRoutes, { db });
+    void app.register(publicVisitRoutes, intake);
+    void app.register(bookerVisitRoutes, intake);
+    void app.register(adminVisitRoutes, { db });
     void app.register(tenanciesRoutes, { db });
     void app.register(blocklistRoutes, { db });
     void app.register(settingsRoutes, { db, files, mailer, hmacKey: env.AUTH_HMAC_KEY });

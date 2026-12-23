@@ -23,11 +23,13 @@ import {
   rooms,
   settings,
   users,
+  visitClosures,
+  visitHours,
 } from '../db/schema';
 import { hashPassword } from '../modules/auth/password';
 import type { FileRow, FilesService } from '../modules/files/service';
 import type { FileKind } from '../storage/uploads';
-import { planRooms, type SeedConfig, type SeedPhoto } from './config-schema';
+import { planRooms, plannedVisitSchedule, type SeedConfig, type SeedPhoto } from './config-schema';
 import { createDemoActivity, type DemoActivitySummary } from './demo-activity';
 import { renderSamplePicture, type SampleScene } from './placeholder-images';
 
@@ -254,6 +256,24 @@ async function seedDorm(
     .where(eq(settings.id, 1))
     .returning({ holdHours: settings.holdHours });
   if (!profile) throw new Error('seed: the settings row (id = 1) is missing; run the migrations');
+
+  if (config.visitSchedule) {
+    const { hours, closures, ...rules } = plannedVisitSchedule(config.visitSchedule);
+    await tx
+      .update(settings)
+      .set({
+        visitsEnabled: rules.visitsEnabled,
+        visitSlotMinutes: rules.slotMinutes,
+        visitCapacityPerSlot: rules.capacityPerSlot,
+        visitHorizonDays: rules.horizonDays,
+      })
+      .where(eq(settings.id, 1));
+    // The file describes the whole schedule. There may be one already, set in the back office.
+    await tx.delete(visitHours);
+    await tx.delete(visitClosures);
+    if (hours.length > 0) await tx.insert(visitHours).values(hours);
+    if (closures.length > 0) await tx.insert(visitClosures).values(closures);
+  }
 
   const amenityRows =
     config.amenities.length === 0
