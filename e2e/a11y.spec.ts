@@ -1,0 +1,147 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import { allRooms } from './support/api.ts';
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** axe violations of impact serious or critical, as "rule: target" lines for a readable failure. */
+async function seriousViolations(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .flatMap((v) => v.nodes.map((node) => `${v.id}: ${node.target.join(' ')}`));
+}
+
+/** Presses Tab until `target` has focus; fails after `max` presses. */
+async function tabTo(page: Page, target: Locator, max: number): Promise<number> {
+  for (let presses = 1; presses <= max; presses += 1) {
+    await page.keyboard.press('Tab');
+    if (await target.evaluate((el) => el === document.activeElement)) return presses;
+  }
+  throw new Error(`Tab did not reach the element in ${max} presses`);
+}
+
+for (const viewport of [
+  { width: 360, height: 740 },
+  { width: 1280, height: 800 },
+]) {
+  test.describe(`at ${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    for (const path of ['/', '/rooms', '/rooms?view=plan']) {
+      test(`${path} has no serious or critical axe violation`, async ({ page }) => {
+        await page.goto(path);
+        expect(await seriousViolations(page)).toEqual([]);
+      });
+    }
+  });
+}
+
+test('the floor-plan summary sheet has no serious or critical axe violation', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/rooms?view=plan');
+  await page.locator('main a[href^="/rooms/"]').first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test('a bad filter value has no serious or critical axe violation', async ({ page }) => {
+  await page.goto('/rooms?min=abc');
+  await expect(page.getByText('ตัวกรองไม่ถูกต้อง')).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test('Tab reaches the skip link first, then the filters and the room cards', async ({ page }) => {
+  await page.goto('/rooms');
+
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'ข้ามไปยังเนื้อหาหลัก' });
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+
+  await tabTo(page, page.getByLabel('ประเภทห้อง'), 10);
+  await tabTo(page, page.getByLabel('เฉพาะห้องว่าง'), 5);
+  await tabTo(page, page.locator('main article a').first(), 20);
+});
+
+test('Tab reaches the floor-plan rooms, and Enter opens the summary sheet', async ({ page }) => {
+  await page.goto('/rooms?view=plan');
+  const firstRoom = page.locator('main a[href^="/rooms/"]').first();
+  await tabTo(page, firstRoom, 30);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(firstRoom).toBeFocused();
+});
+
+test.describe('room pages', () => {
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1440, height: 900 },
+  ]) {
+    test(`an available and a taken room at ${viewport.width}px have no serious or critical axe violation`, async ({
+      page,
+      request,
+    }) => {
+      await page.setViewportSize(viewport);
+      const rooms = await allRooms(request);
+      for (const room of [
+        rooms.find((r) => r.status === 'AVAILABLE'),
+        rooms.find((r) => r.status !== 'AVAILABLE'),
+      ]) {
+        if (!room) throw new Error('the seeded dorm needs a free and a taken room');
+        await page.goto(`/rooms/${room.number}`);
+        expect(await seriousViolations(page), `/rooms/${room.number}`).toEqual([]);
+      }
+    });
+  }
+
+  test('the full-screen gallery has no serious or critical axe violation', async ({
+    page,
+    request,
+  }) => {
+    const room = (await allRooms(request)).find((r) => r.status === 'AVAILABLE');
+    if (!room) throw new Error('the seeded dorm has no available room');
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto(`/rooms/${room.number}`);
+    await page
+      .getByRole('list', { name: `รูปห้อง ${room.number}` })
+      .getByRole('link')
+      .first()
+      .click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+  });
+
+  test('the booking placeholder and the 404 page have no serious or critical axe violation', async ({
+    page,
+    request,
+  }) => {
+    const room = (await allRooms(request))[0];
+    if (!room) throw new Error('the seeded dorm has no rooms');
+    for (const path of [`/rooms/${room.number}/book`, '/rooms/9999', '/no-such-page']) {
+      await page.goto(path);
+      expect(await seriousViolations(page), path).toEqual([]);
+    }
+  });
+
+  test('Tab reaches the gallery, and Enter opens a picture full screen', async ({
+    page,
+    request,
+  }) => {
+    const room = (await allRooms(request)).find((r) => r.status === 'AVAILABLE');
+    if (!room) throw new Error('the seeded dorm has no available room');
+    await page.goto(`/rooms/${room.number}`);
+    const first = page
+      .getByRole('list', { name: `รูปห้อง ${room.number}` })
+      .getByRole('link')
+      .first();
+    await tabTo(page, first, 10);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(first).toBeFocused();
+  });
+});

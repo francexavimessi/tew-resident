@@ -1,0 +1,112 @@
+@import 'tailwindcss';
+
+/*
+ * Palette "ฟ้าใส สบายตา" (spec §7, plan A5). Values must equal
+ * packages/shared/src/design-tokens.ts, which checks every text/background pair the UI uses
+ * against WCAG AA; globals.test.ts checks this file against it. Tailwind's default palette is
+ * removed so that only checked colours can be used.
+ */
+@theme {
+  --color-*: initial;
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-primary: #0b6fbf;
+  --color-primary-hover: #095a9c;
+  --color-primary-tint: #e4f1fc;
+  --color-cta: #d1431a;
+
+  --color-ground: #f3f8fd;
+  --color-surface: #ffffff;
+  --color-line: #dde7f1;
+  --color-control-border: #76889f;
+
+  --color-ink: #17253d;
+  --color-ink-muted: #52627a;
+
+  --color-tip-bg: #fff7e8;
+  --color-tip-ink: #5a3a00;
+  --color-tip-line: #f1ddb4;
+
+  --color-sidebar: #0d3b66;
+
+  --color-status-available-ink: #0b6b3a;
+  --color-status-available-bg: #f2fbf6;
+  --color-status-available-border: #1e9e5a;
+  --color-status-reserved-ink: #8a4b00;
+  --color-status-reserved-bg: #fff4db;
+  --color-status-reserved-border: #f3c969;
+  --color-status-occupied-ink: #4a5870;
+  --color-status-occupied-bg: #eef1f5;
+  --color-status-maintenance-ink: #5b3a8c;
+  --color-status-maintenance-bg: #f1ecfb;
+  --color-status-maintenance-border: #a58bc9;
+}
+
+@theme inline {
+  /* next/font variables, set on <html> in app/layout.tsx */
+  --font-sans: var(--font-plex-thai), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-prompt), var(--font-plex-thai), ui-sans-serif, system-ui, sans-serif;
+
+  /*
+   * shadcn/ui colour names, so components added with the shadcn CLI pick up the palette.
+   * muted, secondary and destructive are left out on purpose: adapt those classes to the tokens
+   * above when adding a component. `input` is the form-control border, 3:1 (WCAG 1.4.11).
+   */
+  --color-background: var(--color-ground);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary-foreground: var(--color-white);
+  --color-accent: var(--color-primary-tint);
+  --color-accent-foreground: var(--color-ink);
+  --color-muted-foreground: var(--color-ink-muted);
+  --color-border: var(--color-line);
+  --color-input: var(--color-control-border);
+  --color-ring: var(--color-primary);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    /* Thai vowels and tone marks stack above and below the line. */
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    line-height: 1.35;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* The room page's bottom bar (StickyActionBar) is fixed below lg (1024px). Pad the end of the
+   page, footer included, by its height and the iPhone home indicator, so nothing stays under it. */
+@media (width < 64rem) {
+  body:has([data-sticky-action-bar]) {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}

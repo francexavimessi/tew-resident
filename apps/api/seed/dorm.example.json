@@ -1,0 +1,168 @@
+{
+  "dorm": {
+    "name": "หอพักตัวอย่างฟ้าใส",
+    "tagline": "ห้องสะอาด สว่าง เดินทางสะดวก",
+    "description": "ข้อมูลตัวอย่างสำหรับทดลองระบบ: หอพัก 5 ชั้น 50 ห้อง มีห้องพัดลม ห้องแอร์ และห้องสตูดิโอ ใกล้รถไฟฟ้าและร้านสะดวกซื้อ",
+    "address": {
+      "line": "99/9 ซอยตัวอย่าง ถนนสมมติ",
+      "subdistrict": "ลาดยาว",
+      "district": "จตุจักร",
+      "province": "กรุงเทพมหานคร",
+      "postalCode": "10900"
+    },
+    "mapUrl": "https://www.google.com/maps?q=13.816,100.56",
+    "geo": { "lat": 13.816, "lng": 100.56 },
+    "phone": "020000000",
+    "lineId": "@example-dorm",
+    "email": "dorm@example.invalid",
+    "logo": true,
+    "heroImages": [{ "alt": "อาคารหอพักตัวอย่างฟ้าใส ด้านหน้า" }]
+  },
+  "settings": {
+    "holdHours": 48,
+    "waterRateBaht": 18,
+    "electricRateBaht": 8,
+    "billIssueDay": 25,
+    "billDueDay": 5
+  },
+  "nearbyPlaces": [
+    { "name": "ร้านสะดวกซื้อ", "category": "shopping", "distanceM": 50 },
+    { "name": "สถานีรถไฟฟ้า (ตัวอย่าง)", "category": "transit", "distanceM": 350 },
+    { "name": "ตลาดนัดตอนเย็น", "category": "food", "distanceM": 600 },
+    { "name": "มหาวิทยาลัย (ตัวอย่าง)", "category": "education", "distanceM": 1200 },
+    { "name": "โรงพยาบาล (ตัวอย่าง)", "category": "hospital", "distanceM": 2500 }
+  ],
+  "moveInFees": [
+    { "label": "ค่าทำความสะอาดก่อนเข้าอยู่", "amountBaht": 500 },
+    { "label": "ค่าคีย์การ์ด", "amountBaht": 300, "roomTypes": ["studio"] }
+  ],
+  "amenities": [
+    { "code": "air", "label": "แอร์", "icon": "AirVent" },
+    { "code": "fan", "label": "พัดลม", "icon": "Fan" },
+    { "code": "wifi", "label": "Wi-Fi ฟรี", "icon": "Wifi" },
+    { "code": "water-heater", "label": "เครื่องทำน้ำอุ่น", "icon": "ShowerHead" },
+    { "code": "bed", "label": "เตียงพร้อมที่นอน", "icon": "BedDouble" },
+    { "code": "fridge", "label": "ตู้เย็น", "icon": "Refrigerator" },
+    { "code": "tv", "label": "ทีวี", "icon": "Tv" },
+    { "code": "microwave", "label": "ไมโครเวฟ", "icon": "Microwave" },
+    { "code": "sofa", "label": "โซฟา", "icon": "Sofa" },
+    { "code": "balcony", "label": "ระเบียง", "icon": "Sun" },
+    { "code": "wardrobe", "label": "ตู้เสื้อผ้า", "icon": "DoorClosed" },
+    { "code": "desk", "label": "โต๊ะทำงาน", "icon": "LampDesk" },
+    { "code": "keycard", "label": "ประตูคีย์การ์ด", "icon": "KeyRound" },
+    { "code": "cctv", "label": "กล้องวงจรปิด", "icon": "Cctv" },
+    { "code": "laundry", "label": "เครื่องซักผ้าหยอดเหรียญ", "icon": "WashingMachine" },
+    { "code": "parking", "label": "ที่จอดรถจักรยานยนต์", "icon": "Motorbike" },
+    { "code": "elevator", "label": "ลิฟต์", "icon": "ArrowUpDown" }
+  ],
+  "tags": ["ห้องมุม", "วิวดี", "ปรับปรุงใหม่", "ใกล้ลิฟต์", "เงียบสงบ"],
+  "roomTypes": [
+    {
+      "code": "fan",
+      "name": "พัดลม",
+      "description": "ห้องพัดลม ราคาประหยัด เหมาะกับนักศึกษา",
+      "sizeSqm": 20,
+      "rentBaht": 3000,
+      "depositBaht": 6000,
+      "amenities": ["fan", "wifi", "bed", "wardrobe", "desk", "cctv", "laundry", "parking"]
+    },
+    {
+      "code": "air",
+      "name": "แอร์",
+      "description": "ห้องแอร์พร้อมห้องน้ำในตัวและเครื่องทำน้ำอุ่น",
+      "sizeSqm": 24,
+      "rentBaht": 4500,
+      "depositBaht": 9000,
+      "amenities": [
+        "air",
+        "wifi",
+        "water-heater",
+        "bed",
+        "fridge",
+        "wardrobe",
+        "desk",
+        "keycard",
+        "cctv",
+        "laundry",
+        "parking",
+        "elevator"
+      ],
+      "tourUrl": "https://example.com/tour/air",
+      "floorPlan": true,
+      "photos": [
+        { "category": "ROOM", "cover": true, "caption": "ห้องแอร์ เตียงคู่ พร้อมโต๊ะทำงาน" },
+        { "category": "BATHROOM", "caption": "ห้องน้ำในตัว พร้อมเครื่องทำน้ำอุ่น" },
+        { "category": "COMMON_AREA", "caption": "พื้นที่ส่วนกลางชั้นล่าง" }
+      ]
+    },
+    {
+      "code": "studio",
+      "name": "สตูดิโอ",
+      "description": "ห้องกว้าง มีมุมนั่งเล่นและระเบียง",
+      "sizeSqm": 32,
+      "rentBaht": 6500,
+      "depositBaht": 13000,
+      "amenities": [
+        "air",
+        "wifi",
+        "water-heater",
+        "bed",
+        "fridge",
+        "tv",
+        "microwave",
+        "sofa",
+        "balcony",
+        "wardrobe",
+        "desk",
+        "keycard",
+        "cctv",
+        "laundry",
+        "parking",
+        "elevator"
+      ],
+      "photos": [
+        { "category": "ROOM", "cover": true, "caption": "ห้องสตูดิโอพร้อมมุมนั่งเล่น" },
+        { "category": "VIEW", "caption": "วิวจากระเบียง" }
+      ]
+    }
+  ],
+  "floors": [
+    { "number": 1, "ranges": [{ "from": 1, "to": 10, "roomType": "fan" }] },
+    {
+      "number": 2,
+      "ranges": [
+        { "from": 1, "to": 5, "roomType": "fan" },
+        { "from": 6, "to": 10, "roomType": "air" }
+      ]
+    },
+    { "number": 3, "ranges": [{ "from": 1, "to": 10, "roomType": "air" }] },
+    {
+      "number": 4,
+      "ranges": [
+        { "from": 1, "to": 6, "roomType": "air" },
+        { "from": 7, "to": 10, "roomType": "studio" }
+      ]
+    },
+    { "number": 5, "ranges": [{ "from": 1, "to": 10, "roomType": "studio" }] }
+  ],
+  "rooms": {
+    "102": { "photos": [{ "category": "ROOM" }] },
+    "301": {
+      "tags": ["ห้องมุม", "วิวดี"],
+      "amenities": ["balcony"],
+      "photos": [
+        { "category": "ROOM", "cover": true, "caption": "ห้องมุม แสงธรรมชาติทั้งวัน" },
+        { "category": "VIEW" }
+      ]
+    },
+    "305": { "tags": ["ปรับปรุงใหม่"] },
+    "310": { "tags": ["ห้องมุม"] },
+    "407": { "tags": ["ใกล้ลิฟต์"] },
+    "501": {
+      "tags": ["วิวดี", "ห้องมุม"],
+      "photos": [{ "category": "VIEW", "caption": "วิวสวนจากระเบียง" }],
+      "note": "ระเบียงกว้าง มองเห็นสวน"
+    },
+    "510": { "tags": ["วิวดี", "เงียบสงบ"] }
+  }
+}

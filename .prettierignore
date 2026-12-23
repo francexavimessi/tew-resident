@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+docs/
+**/dist/
+**/.next/
+**/coverage/
+**/next-env.d.ts
+# drizzle-kit writes these snapshots; keep them as generated
+apps/api/drizzle/meta/

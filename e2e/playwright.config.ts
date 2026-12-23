@@ -1,0 +1,114 @@
+import { defineConfig, devices } from '@playwright/test';
+
+import { apiEnvironment } from './support/api-env.ts';
+import { e2eDatabaseUrl } from './support/db.ts';
+import {
+  API_PORT,
+  BASE_URL,
+  EXTERNAL_BASE_URL,
+  HOST,
+  INDEXABLE_API_PORT,
+  INDEXABLE_WEB_PORT,
+  PROXY_PORT,
+  REPO_ROOT,
+  WEB_PORT,
+  WEB_STANDALONE_DIR,
+} from './support/stack.ts';
+
+const api = `http://${HOST}:${API_PORT}`;
+const web = `http://${HOST}:${WEB_PORT}`;
+const indexableApi = `http://${HOST}:${INDEXABLE_API_PORT}`;
+const indexableWeb = `http://${HOST}:${INDEXABLE_WEB_PORT}`;
+/** Where the standalone server.js listens. */
+const webAddress = (port: number) => ({ HOSTNAME: HOST, PORT: String(port) });
+
+/**
+ * End-to-end tests of the production builds (plan T8): `pnpm test:e2e` builds the API and the web
+ * app, prepare-web.ts completes the standalone web build, then Playwright starts them on their own
+ * ports with a seeded `_e2e` database (see support/stack.ts). Not part of `pnpm test`.
+ */
+export default defineConfig({
+  testDir: '.',
+  testMatch: '*.spec.ts',
+  outputDir: 'test-results',
+  // Some tests change the database (AC-4, AC-5): one at a time.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: Boolean(process.env.CI),
+  retries: 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  globalTeardown: './support/global-teardown.ts',
+  use: {
+    baseURL: BASE_URL,
+    locale: 'th-TH',
+    timezoneId: 'Asia/Bangkok',
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  webServer: EXTERNAL_BASE_URL
+    ? undefined
+    : [
+        {
+          name: 'api',
+          command: 'node e2e/support/start-api.ts',
+          cwd: REPO_ROOT,
+          url: `${api}/api/health/live`,
+          // Migrating and seeding (with its pictures) comes first.
+          timeout: 180_000,
+          reuseExistingServer: false,
+          env: { E2E_DATABASE_URL: e2eDatabaseUrl() },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+        {
+          name: 'web',
+          command: 'node server.js',
+          cwd: WEB_STANDALONE_DIR,
+          url: `${web}/healthz`,
+          timeout: 60_000,
+          reuseExistingServer: false,
+          // The browser's origin: the proxy, as Caddy's domain in production.
+          env: { ...webAddress(WEB_PORT), API_INTERNAL_URL: api, PUBLIC_SITE_URL: BASE_URL },
+          stderr: 'pipe',
+        },
+        // The indexable twin for seo.spec.ts (SITE_INDEXABLE=true): the same builds on the database
+        // the main API has just seeded (web servers start one after another, in this order).
+        {
+          name: 'api-indexable',
+          command: 'node dist/server.js',
+          cwd: `${REPO_ROOT}/apps/api`,
+          url: `${indexableApi}/api/health/live`,
+          timeout: 30_000,
+          reuseExistingServer: false,
+          env: apiEnvironment({ siteIndexable: true, port: INDEXABLE_API_PORT }),
+          stderr: 'pipe',
+        },
+        {
+          name: 'web-indexable',
+          command: 'node server.js',
+          cwd: WEB_STANDALONE_DIR,
+          url: `${indexableWeb}/healthz`,
+          timeout: 60_000,
+          reuseExistingServer: false,
+          env: {
+            ...webAddress(INDEXABLE_WEB_PORT),
+            API_INTERNAL_URL: indexableApi,
+            PUBLIC_SITE_URL: indexableWeb,
+          },
+          stderr: 'pipe',
+        },
+        {
+          name: 'proxy',
+          command: 'node e2e/support/proxy.ts',
+          cwd: REPO_ROOT,
+          url: `${BASE_URL}/api/health/live`,
+          timeout: 15_000,
+          reuseExistingServer: false,
+          env: {
+            E2E_PROXY_PORT: String(PROXY_PORT),
+            E2E_WEB_PORT: String(WEB_PORT),
+            E2E_API_PORT: String(API_PORT),
+          },
+        },
+      ],
+});

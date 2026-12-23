@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+  # Playwright end-to-end tests (not part of `pnpm test`; run with `pnpm test:e2e`)
+  - e2e
+
+# Versions shared by more than one package. Reference them as "catalog:" in package.json.
+# typescript stays on 6.0.x: typescript-eslint and eslint-config-next support only <6.1.0.
+catalog:
+  '@types/node': ^24.19.5
+  typescript: ~6.0.3
+  vitest: ^5.1.2
+  zod: ^4.6.7
+
+# pnpm 10 does not run dependency install scripts unless they are listed here.
+onlyBuiltDependencies:
+  - esbuild

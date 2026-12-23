@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+
+import multipart from '@fastify/multipart';
+import proxyAddr from '@fastify/proxy-addr';
+import Fastify, { LogController } from 'fastify';
+import {
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { sql } from 'drizzle-orm';
+import type { DestinationStream } from 'pino';
+
+import type { Env } from './config/env';
+import type { Database } from './db/client';
+import { errorHandler, notFoundHandler } from './http/error-handler';
+import { createLogger } from './log';
+import { MULTIPART_OPTIONS } from './modules/files/multipart';
+import { filesRoutes } from './modules/files/routes';
+import { createFilesService } from './modules/files/service';
+import { healthRoutes, type HealthRoutesOptions } from './modules/health/routes';
+import { publicRoutes } from './modules/public/routes';
+import { createLocalStorageDriver } from './storage/local-driver';
+
+/** Ids from the web app or Caddy are kept only if they are short and plain; otherwise a new UUID. */
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
+
+/**
+ * Exactly one proxy (Caddy) sits in front of the API. Trust the X-Forwarded-* headers it sets (of
+ * X-Forwarded-For, the last hop), and only when the connection itself comes from TRUSTED_PROXIES.
+ * A plain hop count (`trustProxy: 1`) is not used: Fastify 5.12+ treats it as "trust nothing".
+ */
+function trustOneProxy(trustedProxies: string[]) {
+  const isTrusted = proxyAddr.compile(trustedProxies);
+  return (address: string, hop: number): boolean => hop === 0 && isTrusted(address, hop);
+}
+
+/**
+ * Errors the router raises before any route or hook runs: a malformed percent escape or a path
+ * segment longer than maxParamLength (100). Nothing can live at such a path, so they get the API's
+ * 404 instead of Fastify's own body, which echoes the path.
+ */
+const ROUTER_NOT_FOUND_CODES = new Set(['FST_ERR_BAD_URL', 'FST_ERR_MAX_PARAM_LENGTH']);
+
+export interface BuildAppOptions {
+  /** Where logs go. Defaults to stdout. */
+  logDestination?: DestinationStream;
+  /**
+   * The database. With it the app serves /api/health, /api/public/* and /media/* (+ /api/files);
+   * without it only /api/health/live (tests of the HTTP layer). The caller owns the connection
+   * and closes it.
+   */
+  db?: Database;
+  /** Test hooks for /api/health: a different ping or time limit. */
+  health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'>;
+}
+
+/**
+ * Builds the Fastify app without listening, so server.ts and tests (via `app.inject`) share it.
+ * Routes are validated and serialized with zod schemas.
+ */
+export function buildApp(env: Env, options: BuildAppOptions = {}) {
+  const app = Fastify({
+    loggerInstance: createLogger({ level: env.LOG_LEVEL, destination: options.logDestination }),
+    logController: new LogController({ requestIdLogLabel: 'requestId' }),
+    trustProxy: trustOneProxy(env.TRUSTED_PROXIES),
+    requestIdHeader: false,
+    genReqId: (req) => {
+      const incoming = req.headers['x-request-id'];
+      return typeof incoming === 'string' && SAFE_REQUEST_ID.test(incoming)
+        ? incoming
+        : randomUUID();
+    },
+    frameworkErrors: (error, request, reply) => {
+      reply.header('x-request-id', request.id).header('cache-control', 'no-store');
+      if (ROUTER_NOT_FOUND_CODES.has(error.code)) {
+        request.log.info({ errorCode: 'NOT_FOUND', statusCode: 404 }, 'request rejected');
+        void notFoundHandler(request, reply);
+      } else {
+        void errorHandler(error, request, reply);
+      }
+    },
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  app.addHook('onRequest', (request, reply, done) => {
+    reply.header('x-request-id', request.id);
+    done();
+  });
+
+  app.setErrorHandler(errorHandler);
+  app.setNotFoundHandler(notFoundHandler);
+
+  // Uploads: one file of at most 5 MiB per request; routes read it with readUpload (T3).
+  void app.register(multipart, MULTIPART_OPTIONS);
+
+  const { db } = options;
+  void app.register(healthRoutes, {
+    version: env.APP_VERSION,
+    ping: options.health?.ping ?? (db ? () => db.execute(sql`SELECT 1`) : undefined),
+    timeoutMs: options.health?.timeoutMs,
+  });
+
+  if (db) {
+    const files = createFilesService({
+      db,
+      storage: createLocalStorageDriver(path.resolve(env.UPLOADS_DIR)),
+      log: app.log,
+    });
+    // /media/* and /api/files/*; private files stay closed until auth arrives (T15).
+    void app.register(filesRoutes, { files });
+    void app.register(publicRoutes, { prefix: '/api/public', db, indexable: env.SITE_INDEXABLE });
+  }
+
+  return app;
+}
+
+export type App = ReturnType<typeof buildApp>;

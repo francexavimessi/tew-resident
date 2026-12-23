@@ -1,0 +1,91 @@
+{
+  "dorm": {
+    "name": "บ้านพักตัวอย่างริมสวน",
+    "tagline": "บ้านพักเงียบสงบ ใกล้มหาวิทยาลัย",
+    "description": "ข้อมูลตัวอย่างชุดที่สองสำหรับทดสอบว่าระบบไม่ผูกกับ 5 ชั้น × 10 ห้อง: 3 ชั้น 24 ห้อง เลขห้องแบบ A101",
+    "address": {
+      "line": "1 หมู่ 0 ถนนตัวอย่าง",
+      "subdistrict": "สุเทพ",
+      "district": "เมืองเชียงใหม่",
+      "province": "เชียงใหม่",
+      "postalCode": "50200"
+    },
+    "geo": { "lat": 18.8, "lng": 98.95 },
+    "phone": "053000000",
+    "lineId": "@example-alt",
+    "heroImages": [{ "alt": "บ้านพักตัวอย่างริมสวน มองจากสวนหน้าอาคาร" }]
+  },
+  "settings": {
+    "holdHours": 24,
+    "waterRateBaht": 20,
+    "electricRateBaht": 7.5,
+    "billIssueDay": 28,
+    "billDueDay": 7
+  },
+  "nearbyPlaces": [
+    { "name": "มหาวิทยาลัย (ตัวอย่าง)", "category": "education", "distanceM": 800 },
+    { "name": "ร้านกาแฟ", "category": "food", "distanceM": 150 }
+  ],
+  "moveInFees": [{ "label": "ค่าแรกเข้า", "amountBaht": 1000 }],
+  "amenities": [
+    { "code": "aircon", "label": "เครื่องปรับอากาศ", "icon": "AirVent" },
+    { "code": "internet", "label": "อินเทอร์เน็ต", "icon": "Router" },
+    { "code": "hot-water", "label": "น้ำอุ่น", "icon": "ShowerHead" },
+    { "code": "kitchen", "label": "ครัวเล็ก", "icon": "CookingPot" },
+    { "code": "bathtub", "label": "อ่างอาบน้ำ", "icon": "Bath" },
+    { "code": "car-park", "label": "ที่จอดรถยนต์", "icon": "SquareParking" }
+  ],
+  "tags": ["ติดสวน", "ห้องใหญ่"],
+  "roomNumbering": { "prefix": "A" },
+  "roomTypes": [
+    {
+      "code": "standard",
+      "name": "มาตรฐาน",
+      "sizeSqm": 22,
+      "rentBaht": 3500,
+      "depositBaht": 7000,
+      "amenities": ["aircon", "internet", "hot-water", "car-park"]
+    },
+    {
+      "code": "deluxe",
+      "name": "ดีลักซ์",
+      "sizeSqm": 28.5,
+      "rentBaht": 5200,
+      "depositBaht": 10400,
+      "amenities": ["aircon", "internet", "hot-water", "kitchen", "car-park"],
+      "photos": [{ "category": "ROOM", "cover": true }]
+    },
+    {
+      "code": "family",
+      "name": "แฟมิลี่",
+      "sizeSqm": 40,
+      "rentBaht": 7900,
+      "depositBaht": 15800,
+      "amenities": ["aircon", "internet", "hot-water", "kitchen", "bathtub", "car-park"],
+      "photos": [{ "category": "ROOM" }]
+    }
+  ],
+  "floors": [
+    { "number": 1, "label": "ชั้น 1", "ranges": [{ "from": 1, "to": 7, "roomType": "standard" }] },
+    {
+      "number": 2,
+      "label": "ชั้น 2",
+      "ranges": [
+        { "from": 1, "to": 8, "roomType": "standard" },
+        { "from": 9, "to": 12, "roomType": "deluxe" }
+      ]
+    },
+    {
+      "number": 3,
+      "label": "ชั้น 3",
+      "ranges": [
+        { "from": 1, "to": 3, "roomType": "deluxe" },
+        { "from": 4, "to": 5, "roomType": "family" }
+      ]
+    }
+  ],
+  "rooms": {
+    "A101": { "tags": ["ติดสวน"] },
+    "A305": { "tags": ["ห้องใหญ่"], "note": "ห้องหัวมุม มีหน้าต่างสองด้าน" }
+  }
+}

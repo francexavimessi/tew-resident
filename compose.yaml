@@ -1,0 +1,27 @@
+# Local development stack. For now only the database; T11 adds the migrate, api, web, caddy and
+# mailpit services. Start it with `docker compose up -d --wait db` (or `pnpm db:up`).
+services:
+  db:
+    image: postgres:17
+    environment:
+      # LOCAL-ONLY credentials for a throwaway development database on this machine.
+      # They are not secret and must never be used for any other environment.
+      POSTGRES_USER: tew
+      POSTGRES_PASSWORD: tew_local_only
+      POSTGRES_DB: tew_resident
+    ports:
+      # Reachable from this machine only (127.0.0.1), for `pnpm dev`, integration tests and e2e.
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first start the image runs a temporary server on the Unix socket only,
+      # so this does not report ready until the real server listens.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  pgdata:
