@@ -98,3 +98,56 @@ export async function askToVisit(page: Page, visit: VisitToAsk): Promise<void> {
   await enterCode(page, await codeFor(visit.email));
   await expect(heading(page, SENT)).toBeVisible();
 }
+
+export interface VisitToMake {
+  /** 1 to 5. */
+  rooms: readonly string[];
+  /** Also in the past, which nobody could ask for. */
+  startsAt: string;
+  email: string;
+  status?: 'REQUESTED' | 'CONFIRMED';
+  name?: string;
+  note?: string;
+}
+
+/** A viewing as if the guest had asked for it with a proven email, without its email and bell. */
+export async function makeVisit({
+  rooms,
+  startsAt,
+  email,
+  status = 'REQUESTED',
+  name = GUEST_NAME,
+  note,
+}: VisitToMake): Promise<string> {
+  return withE2eDb(async (db) => {
+    const { rows } = await db.query<{ id: string }>(
+      `WITH slot AS (
+         INSERT INTO visit_slots (starts_at, ends_at)
+         VALUES ($1::timestamptz, $1::timestamptz + interval '30 minutes')
+         ON CONFLICT (starts_at) DO UPDATE SET updated_at = now()
+         RETURNING id
+       )
+       INSERT INTO visits
+         (slot_id, status, contact_name, contact_email, contact_phone, note, consent_at,
+          email_verified_at)
+       SELECT id, $2, $3, $4, '0812345678', $5, now(), now() FROM slot
+       RETURNING id`,
+      [startsAt, status, name, email, note ?? null],
+    );
+    const { id } = rows[0]!;
+    await db.query(
+      `INSERT INTO visit_rooms (visit_id, room_id)
+       SELECT $1, id FROM rooms WHERE number = ANY($2)`,
+      [id, rooms],
+    );
+    return id;
+  });
+}
+
+/** 10:00 in Bangkok, this many days before today. */
+export const daysAgo = (days: number): string => {
+  const day = new Date(Date.now() - days * 86_400_000).toLocaleDateString('sv-SE', {
+    timeZone: 'Asia/Bangkok',
+  });
+  return new Date(`${day}T10:00:00+07:00`).toISOString();
+};

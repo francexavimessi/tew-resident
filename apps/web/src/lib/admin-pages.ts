@@ -31,7 +31,7 @@ export const ADMIN_SECTIONS: readonly (AdminPage & { icon: LucideIcon })[] = [
   { href: '/admin', label: 'ภาพรวม', icon: LayoutDashboard, isReady: true },
   { href: '/admin/rooms', label: 'ห้อง', icon: DoorOpen, isReady: true },
   { href: '/admin/bookings', label: 'การจอง', icon: ClipboardList, isReady: true },
-  { href: '/admin/visits', label: 'นัดดูห้อง', icon: CalendarClock, isReady: false },
+  { href: '/admin/visits', label: 'นัดดูห้อง', icon: CalendarClock, isReady: true },
   { href: '/admin/residents', label: 'ผู้อาศัย', icon: Users, isReady: true },
   { href: '/admin/blocklist', label: 'รายการบล็อก', icon: Ban, isReady: true },
   { href: '/admin/meters', label: 'มิเตอร์', icon: Gauge, isReady: false },

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import { EmptyState } from '@/components/states/EmptyState';
 import { buttonVariants } from '@/components/ui/button';
@@ -52,47 +52,14 @@ export function AdminList<Item>({
   action,
   renderItem,
 }: AdminListProps<Item>) {
-  const { heading, notice, dismiss } = result;
   const hrefOf = (of: string | undefined, page?: number) =>
     listHref(path, { status: of === usual ? undefined : of, ...(page && { page }) });
   const current = tabs.find((tab) => tab.status === status) ?? tabs[0];
   return (
-    <div className="max-w-5xl">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
-          {title}
-        </h1>
-        {action}
-      </div>
-      <nav aria-label={`สถานะ${name}`} className="mb-4">
-        <ul role="list" className="flex flex-wrap gap-2">
-          {tabs.map((tab) => (
-            <li key={tab.label}>
-              <Link
-                href={hrefOf(tab.status)}
-                prefetch={false}
-                aria-current={tab === current ? 'page' : undefined}
-                className={cn(
-                  'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-semibold',
-                  tab === current
-                    ? 'border-primary bg-primary text-white'
-                    : 'border-control-border bg-surface text-ink hover:bg-primary-tint',
-                )}
-              >
-                {tab.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
+    <ListPage title={title} action={action} result={result}>
+      <StatusTabs name={name} tabs={tabs} current={current} hrefOf={(tab) => hrefOf(tab.status)} />
       {list.items.length > 0 ? (
-        <ul
-          role="list"
-          aria-label={name}
-          className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface"
-        >
-          {list.items.map(renderItem)}
-        </ul>
+        <RowList aria-label={name}>{list.items.map(renderItem)}</RowList>
       ) : list.total > 0 ? (
         <EmptyState
           title="ไม่มีรายการในหน้านี้"
@@ -108,12 +75,78 @@ export function AdminList<Item>({
       {list.items.length > 0 ? (
         <ListPager list={list} hrefOf={(page) => hrefOf(status, page)} />
       ) : null}
+    </ListPage>
+  );
+}
+
+/** The frame of a list: its title, and at the bottom what the last action did. */
+export function ListPage({
+  title,
+  action,
+  result: { heading, notice, dismiss },
+  children,
+}: Pick<AdminListProps<unknown>, 'title' | 'action' | 'result'> & { children: ReactNode }) {
+  return (
+    <div className="max-w-5xl">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold text-ink outline-none">
+          {title}
+        </h1>
+        {action}
+      </div>
+      {children}
       <div className="sticky bottom-0 z-30 py-3">
         <ResultBar {...notice} onDismiss={dismiss} />
       </div>
     </div>
   );
 }
+
+/** Links to the same list by status. */
+export function StatusTabs<Tab extends { label: string }>({
+  name,
+  tabs,
+  current,
+  hrefOf,
+}: {
+  /** Of the list; "สถานะ<name>" is that of the tabs. */
+  name: string;
+  tabs: readonly Tab[];
+  current: Tab;
+  hrefOf: (tab: Tab) => string;
+}) {
+  return (
+    <nav aria-label={`สถานะ${name}`} className="mb-4">
+      <ul role="list" className="flex flex-wrap gap-2">
+        {tabs.map((tab) => (
+          <li key={tab.label}>
+            <Link
+              href={hrefOf(tab)}
+              prefetch={false}
+              aria-current={tab === current ? 'page' : undefined}
+              className={cn(
+                'inline-flex min-h-11 items-center rounded-full border px-3.5 text-sm font-semibold',
+                tab === current
+                  ? 'border-primary bg-primary text-white'
+                  : 'border-control-border bg-surface text-ink hover:bg-primary-tint',
+              )}
+            >
+              {tab.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+export const RowList = (props: Omit<ComponentProps<'ul'>, 'className' | 'role'>) => (
+  <ul
+    role="list"
+    className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface"
+    {...props}
+  />
+);
 
 /** The button of a row. All of the row can be pressed; its <li> must be `relative`. */
 export function RowButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {

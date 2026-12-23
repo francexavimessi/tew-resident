@@ -16,10 +16,11 @@ export interface DateChipsProps {
   today: string;
   value: string | undefined;
   onChange: (day: string) => void;
+  label?: string;
 }
 
 /** The day of a viewing (AC-54). */
-export function DateChips({ days, today, value, onChange }: DateChipsProps) {
+export function DateChips({ days, today, value, onChange, label = 'วันที่อยากมาดู' }: DateChipsProps) {
   const id = useId();
   const [isWhole, setWhole] = useState(false);
   const isLater = days.findIndex(({ day }) => day === value) >= FIRST_DAYS;
@@ -27,7 +28,7 @@ export function DateChips({ days, today, value, onChange }: DateChipsProps) {
   return (
     <div>
       <p id={id} className="mb-1 text-sm font-semibold text-ink">
-        วันที่อยากมาดู
+        {label}
       </p>
       <div
         role="radiogroup"

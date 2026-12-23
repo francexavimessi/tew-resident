@@ -13,8 +13,9 @@ import { book, changeSettings, forgetRequests, freeRooms } from './support/booki
 import { withE2eDb } from './support/db.ts';
 import { waitForMail } from './support/mailpit.ts';
 import { drawJpeg } from './support/pictures.ts';
+import { askToVisit, cancelGuestVisits, visitSlots } from './support/visits.ts';
 
-/** What the dorm hears about a booking: the bell and an email (AC-32). */
+/** What the dorm hears about a booking or a viewing: the bell and an email (AC-32). */
 const PREFIX = 'bell';
 let account: Credentials;
 let admin: APIRequestContext;
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
 test.beforeEach(forgetRequests);
 test.afterEach(async () => {
   await changeSettings(admin, { adminNotifyEmail: notifyEmail });
+  await cancelGuestVisits(admin);
   await restoreDorm(admin, PREFIX);
 });
 test.afterAll(() => admin.dispose());
@@ -55,14 +57,19 @@ const rises = (page: Page, count: number) =>
   expect(bellOf(page)).toHaveAccessibleName(`การแจ้งเตือน ยังไม่อ่าน ${count} รายการ`, {
     timeout: 40_000,
   });
-/** Presses the notification, which must open this very booking. */
-async function follow(page: Page, title: string, email: string): Promise<void> {
+/** Presses the notification, which must open this very booking or viewing. */
+async function follow(
+  page: Page,
+  title: string,
+  email: string,
+  list: 'bookings' | 'visits' = 'bookings',
+): Promise<void> {
   await bellOf(page).click();
   await page
     .getByRole('region', { name: 'การแจ้งเตือนล่าสุด' })
     .getByRole('link', { name: new RegExp(title) })
     .click();
-  await expect(page).toHaveURL(/\/admin\/bookings\?id=[0-9a-f-]{36}$/);
+  await expect(page).toHaveURL(new RegExp(`/admin/${list}\\?id=[0-9a-f-]{36}$`));
   await expect(page.getByRole('dialog')).toContainText(email);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toBeHidden();
@@ -115,4 +122,31 @@ test('so do its slip and its cancellation, and each opens that booking (AC-32)',
     await waitForMail(mailbox, { subject: title });
   }
   await expect(bellOf(page)).toHaveAccessibleName('การแจ้งเตือน ยังไม่อ่าน 1 รายการ');
+});
+
+test('a new viewing and its cancellation by the guest do too, whatever day it is on (AC-32)', async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.slow();
+  const mailbox = await openBackOffice(page);
+  const [room] = await freeRooms(request, 1);
+  const email = newEmail(PREFIX);
+  // Not of today, which the page shows by itself.
+  const { startsAt } = (await visitSlots(request)).filter(({ remaining }) => remaining > 0).at(-1)!;
+  const guest = await (await browser.newContext()).newPage();
+  await askToVisit(guest, { rooms: [room!.number], startsAt, email });
+  await rises(page, 1);
+  await follow(page, 'มีนัดดูห้องใหม่', email, 'visits');
+  await waitForMail(mailbox, { subject: 'มีนัดดูห้องใหม่' });
+
+  await guest.goto('/my/bookings');
+  await guest.getByRole('button', { name: 'ยกเลิกนัดดูห้อง' }).click();
+  await guest.getByRole('button', { name: 'ยืนยันการยกเลิก' }).click();
+  await expect(guest.getByText('คุณยกเลิกเอง')).toBeVisible();
+  await guest.context().close();
+  await rises(page, 1);
+  await follow(page, 'ยกเลิกนัดดูห้อง', email, 'visits');
+  await waitForMail(mailbox, { subject: 'ยกเลิกนัดดูห้อง' });
 });

@@ -118,6 +118,14 @@ describe('BookingDetailSheet: what it shows', () => {
     expect(dialog().querySelector('img')).toBeNull();
   });
 
+  it('leads to the viewing it came from', async () => {
+    await open({ source: 'VISIT', visitId: uuid(1001) });
+    expect(screen.getByRole('link', { name: 'ดูนัดดูห้อง' })).toHaveAttribute(
+      'href',
+      `/admin/visits?id=${uuid(1001)}`,
+    );
+  });
+
   it('says who ended it and why', async () => {
     await open({
       status: 'CANCELLED',

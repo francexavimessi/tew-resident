@@ -6,9 +6,8 @@ import {
   type AdminBookingDetail,
   adminBookingDetailSchema,
 } from '@tew-resident/shared/schemas/admin-bookings';
-import { PhoneCall } from 'lucide-react';
 import Link from 'next/link';
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { type Fact, ItemFacts } from '@/components/booker/ItemFacts';
 import { ItemStatusBadge } from '@/components/booker/ItemStatusBadge';
@@ -16,7 +15,6 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { notificationPath } from '@/lib/admin-pages';
 import { apiRequest } from '@/lib/api/client';
 import { moveOnce } from '@/lib/api/move-once';
-import { telHref } from '@/lib/contact';
 
 import { AdminDialogTitle } from './AdminDialog';
 import {
@@ -26,8 +24,9 @@ import {
   UnblockContactDialog,
 } from './BlockContactDialog';
 import { CheckInDialog } from './CheckInDialog';
+import { byAdmin, ContactPhone, EmailAlert, emailState, ItemEnding } from './contact-parts';
 import { ContactHistoryCard } from './ContactHistoryCard';
-import { ConfirmAction, DialogActions, NoItem } from './ItemDialogParts';
+import { ConfirmAction, DialogActions, DialogSection, NoItem } from './ItemDialogParts';
 import { ReasonDialog } from './ReasonDialog';
 import { NO_NOTICE, type Notice, ResultBar } from './ResultBar';
 import { SlipViewer } from './SlipViewer';
@@ -236,16 +235,16 @@ export function BookingDetailSheet({ id, onDone, onChanged }: BookingDetailSheet
         <ItemStatusBadge status={status} />
       </div>
       <ResultBar {...notice} onDismiss={() => setNotice(NO_NOTICE)} />
-      <EmailAlert booking={booking} />
+      <EmailAlert email={booking.bookerEmail} phone={contact.phone} who="ผู้จอง" />
       <ItemFacts facts={factsOf(booking)} />
-      <Ending booking={booking} />
-      <Section title="สลิปมัดจำ">
+      <ItemEnding who="ผู้จอง" {...booking} reason={booking.rejectReason ?? booking.cancelReason} />
+      <DialogSection title="สลิปมัดจำ">
         <SlipViewer
           key={booking.depositSlip?.url}
           slip={booking.depositSlip}
           fileName={`slip-${roomNumber}`}
         />
-      </Section>
+      </DialogSection>
       <ContactHistoryCard
         contact={contact}
         standing={booking.standing}
@@ -293,91 +292,24 @@ export function BookingDetailSheet({ id, onDone, onChanged }: BookingDetailSheet
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className="font-semibold text-ink">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-const EMAIL_TH: Readonly<Record<string, string>> = {
-  BOOKING_CREATED: 'ได้รับคำขอจอง',
-  BOOKING_APPROVED: 'แจ้งอนุมัติ',
-  BOOKING_REJECTED: 'แจ้งปฏิเสธ',
-  BOOKING_CANCELLED_BY_ADMIN: 'แจ้งยกเลิก',
-  BOOKING_CANCELLED_BY_BOOKER: 'ยืนยันการยกเลิก',
-  BOOKING_EXPIRED: 'แจ้งหมดเวลากันห้อง',
-};
-const DELIVERY_TH = {
-  PENDING: 'กำลังส่ง',
-  SENT: 'ส่งแล้ว',
-  FAILED: 'ส่งไม่สำเร็จ',
-  SKIPPED: 'ไม่ได้ส่ง',
-} as const;
-
-/** The booker does not know what the email would have said (R14). */
-function EmailAlert({ booking: { bookerEmail, contact } }: { booking: AdminBookingDetail }) {
-  if (bookerEmail?.status !== 'FAILED' && bookerEmail?.status !== 'SKIPPED') return null;
-  const call = telHref(contact.phone);
-  return (
-    <div className="flex gap-2 rounded-xl border-2 border-cta px-3 py-2.5 text-sm text-ink">
-      <PhoneCall aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-cta" />
-      <div className="min-w-0">
-        <p className="font-semibold">
-          {bookerEmail.status === 'FAILED'
-            ? 'อีเมลส่งไม่สำเร็จ — โทรแจ้งลูกค้า'
-            : 'ระบบไม่ได้ส่งอีเมล — โทรแจ้งลูกค้า'}
-        </p>
-        <p>
-          อีเมล “{EMAIL_TH[bookerEmail.type] ?? 'แจ้งผู้จอง'}” ยังไม่ถึงผู้จอง
-          {call ? (
-            <>
-              {' '}
-              <a href={call} className="font-semibold text-primary underline underline-offset-4">
-                โทร {contact.phone}
-              </a>
-            </>
-          ) : null}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function factsOf(booking: AdminBookingDetail): Fact[] {
   const { contact, status, bookerEmail, holdExpiresAt, createdBy, decidedBy, decidedAt } = booking;
-  const call = telHref(contact.phone);
-  const by = (admin: { fullName: string } | null) => (admin ? ` (${admin.fullName})` : '');
   const facts: (Fact | null)[] = [
     ['ผู้จอง', contact.name],
-    [
-      'เบอร์โทร',
-      call ? (
-        <a href={call} className="font-semibold text-primary underline underline-offset-4">
-          {contact.phone}
-        </a>
-      ) : (
-        contact.phone
-      ),
-    ],
+    ['เบอร์โทร', <ContactPhone key="phone" phone={contact.phone} />],
     ['อีเมล', contact.email],
     ['ยืนยันอีเมล', booking.emailVerifiedAt ? 'ยืนยันแล้ว' : 'ยังไม่เคยยืนยัน'],
     ['วันที่จะเข้าพัก', formatThaiDate(booking.moveInDate)],
     ['ประเภทห้อง', booking.roomTypeName],
     ['ค่าเช่า', `${formatBaht(booking.rentSatang)}/เดือน`],
     ['เงินประกัน', formatBaht(booking.depositSatang)],
-    ['แหล่งที่มา', `${BOOKING_SOURCE_TH[booking.source]}${by(createdBy)}`],
+    ['แหล่งที่มา', `${BOOKING_SOURCE_TH[booking.source]}${byAdmin(createdBy)}`],
     ['จองเมื่อ', formatThaiDateTime(booking.createdAt)],
     holdExpiresAt ? ['กันห้องถึง', formatThaiDateTime(holdExpiresAt)] : null,
     decidedAt
       ? [
           status === 'REJECTED' ? 'ปฏิเสธเมื่อ' : 'อนุมัติเมื่อ',
-          `${formatThaiDateTime(decidedAt)}${by(decidedBy)}`,
+          `${formatThaiDateTime(decidedAt)}${byAdmin(decidedBy)}`,
         ]
       : null,
     booking.checkedInAt ? ['เช็กอินเมื่อ', formatThaiDateTime(booking.checkedInAt)] : null,
@@ -385,8 +317,7 @@ function factsOf(booking: AdminBookingDetail): Fact[] {
       ? [
           'อีเมลเรื่องการจองล่าสุด',
           <Fragment key="email">
-            {EMAIL_TH[bookerEmail.type] ?? 'แจ้งผู้จอง'}: {DELIVERY_TH[bookerEmail.status]}{' '}
-            {formatThaiDateTime(bookerEmail.at)}
+            {emailState(bookerEmail, 'ผู้จอง')}
             {status === 'CHECKED_IN' ? (
               <span className="block text-ink-muted">ไม่รวมอีเมลลิงก์ตั้งรหัสผ่าน</span>
             ) : null}
@@ -403,25 +334,4 @@ function factsOf(booking: AdminBookingDetail): Fact[] {
       : null,
   ];
   return facts.filter((fact) => fact !== null);
-}
-
-const CANCELLED_BY = {
-  BOOKER: 'ผู้จองยกเลิกเอง',
-  ADMIN: 'หอพักยกเลิก',
-  SYSTEM: 'ระบบยกเลิกอัตโนมัติ',
-} as const;
-
-/** How a booking ended that did not lead to a tenancy. */
-function Ending({ booking }: { booking: AdminBookingDetail }) {
-  const { cancelledBy, cancelledAt, expiredAt } = booking;
-  const reason = booking.rejectReason ?? booking.cancelReason;
-  if (!cancelledBy && !expiredAt && !reason) return null;
-  return (
-    <div className="rounded-xl bg-ground px-3 py-2 text-sm text-ink">
-      {cancelledBy ? <p>{CANCELLED_BY[cancelledBy]}</p> : null}
-      {cancelledAt ? <p>เมื่อ {formatThaiDateTime(cancelledAt)}</p> : null}
-      {expiredAt ? <p>หมดเวลากันห้องเมื่อ {formatThaiDateTime(expiredAt)}</p> : null}
-      {reason ? <p className="break-words whitespace-pre-line">เหตุผล: {reason}</p> : null}
-    </div>
-  );
 }

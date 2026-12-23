@@ -64,8 +64,7 @@ const WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังค�
 const weekday = (day: string) => WEEKDAYS[weekdayOf(day)] ?? '';
 
 /** "24 ธ.ค.": the days on offer are near, so the year says nothing. */
-export const shortDate = (day: string): string =>
-  formatThaiDate(`${day}T12:00:00+07:00`).replace(/ \d+$/, '');
+export const shortDate = (day: string): string => dateOf(day).replace(/ \d+$/, '');
 
 /** "วันนี้", "พรุ่งนี้" or the weekday. */
 export function dayName(day: string, today: string): string {
@@ -73,8 +72,18 @@ export function dayName(day: string, today: string): string {
   return day === addDays(today, 1) ? 'พรุ่งนี้' : weekday(day);
 }
 
+/** "25 ธ.ค. 2569", of a day. */
+export const dateOf = (day: string): string => formatThaiDate(`${day}T12:00:00+07:00`);
+
+/** "วันศุกร์ 25 ธ.ค. 2569" */
+export const fullDay = (day: string): string => `วัน${weekday(day)} ${dateOf(day)}`;
+
 /** "วันศุกร์ 25 ธ.ค." */
 export const longDay = (day: string): string => `วัน${weekday(day)} ${shortDate(day)}`;
+
+/** "10:00–10:30 น." */
+export const slotSpan = ({ startsAt, endsAt }: Pick<VisitSlot, 'startsAt' | 'endsAt'>): string =>
+  `${slotTime(startsAt)}–${slotTime(endsAt)} น.`;
 
 /** "วันศุกร์ 25 ธ.ค. 10:00 น." */
 export const slotWhen = (startsAt: string): string =>

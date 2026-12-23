@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from './error';
-import { conflictOf, moveOnce } from './move-once';
+import { changeOnce, conflictOf, moveOnce } from './move-once';
 
 const noAnswer = () => Promise.reject(new ApiError(0, 'NETWORK', 'x'));
 const item = (status: string) => Promise.resolve({ status });
@@ -53,6 +53,23 @@ describe('moveOnce', () => {
     expect(await move(noAnswer, vi.fn(noAnswer))).toEqual({
       conflict: expect.stringContaining('ก่อนทำซ้ำ'),
     });
+  });
+});
+
+describe('changeOnce, for a change that keeps the status', () => {
+  const at = (time: string) => Promise.resolve({ status: 'CONFIRMED', time });
+  const change = (send: () => Promise<{ status: string; time: string }>, now: string) =>
+    changeOnce({
+      send,
+      read: () => at(now),
+      isBefore: ({ time }) => time === '10:00',
+      isDone: ({ time }) => time === '11:00',
+    });
+
+  it('without an answer tells done, not done and changed by somebody else apart', async () => {
+    expect(await change(noAnswer, '11:00')).toEqual({ item: expect.anything() });
+    await expect(change(noAnswer, '10:00')).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(await change(noAnswer, '12:00')).toEqual({ conflict: expect.any(String) });
   });
 });
 

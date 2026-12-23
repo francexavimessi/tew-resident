@@ -173,7 +173,8 @@ export function CheckboxGroup({
 export interface RadioFieldProps {
   name: string;
   legend: string;
-  options: readonly { value: string; label: string; hint?: string }[];
+  /** Say in the hint why one is disabled. */
+  options: readonly { value: string; label: string; hint?: string; isDisabled?: boolean }[];
   /** Left out: nothing is chosen, so the person has to. */
   defaultValue?: string | undefined;
   onChange?: (value: string) => void;
@@ -203,18 +204,19 @@ export function RadioField({
         tabIndex={-1}
         className="grid gap-2 rounded-xl outline-offset-4"
       >
-        {options.map(({ value, label, hint }) => {
+        {options.map(({ value, label, hint, isDisabled }) => {
           const hintId = `${id}-${value}`;
           return (
             <label
               key={value}
-              className="flex min-h-11 items-start gap-2.5 rounded-xl border border-control-border bg-surface px-3 py-2.5 text-sm text-ink has-checked:border-primary has-checked:bg-primary-tint"
+              className="flex min-h-11 items-start gap-2.5 rounded-xl border border-control-border bg-surface px-3 py-2.5 text-sm text-ink has-checked:border-primary has-checked:bg-primary-tint has-disabled:border-line has-disabled:bg-ground has-disabled:text-ink-muted"
             >
               <input
                 type="radio"
                 name={name}
                 value={value}
                 defaultChecked={value === defaultValue}
+                disabled={isDisabled}
                 onChange={() => onChange?.(value)}
                 aria-labelledby={`${hintId}-label`}
                 aria-describedby={hint && hintId}

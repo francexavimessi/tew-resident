@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, type ReactNode, useState } from 'react';
+import { type ComponentProps, type ReactNode, useId, useState } from 'react';
 
 import { FormError } from '@/components/forms/FormError';
 import { LoadingState } from '@/components/states/LoadingState';
@@ -38,6 +38,18 @@ export function NoItem({
         <LoadingState />
       )}
     </div>
+  );
+}
+
+export function DialogSection({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="space-y-2">
+      <h3 id={id} className="font-semibold text-ink">
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }
 

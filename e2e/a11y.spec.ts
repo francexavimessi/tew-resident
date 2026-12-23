@@ -27,7 +27,14 @@ import {
   heading,
   sendBooking,
 } from './support/bookings.ts';
-import { askToVisit, cancelGuestVisits, visitSlots, withSchedule } from './support/visits.ts';
+import {
+  askToVisit,
+  cancelGuestVisits,
+  daysAgo,
+  makeVisit,
+  visitSlots,
+  withSchedule,
+} from './support/visits.ts';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -522,6 +529,79 @@ test.describe('the bookings of the back office', () => {
       await main.getByRole('button', { name: 'บล็อกผู้ติดต่อ' }).click();
       await press('บล็อก');
       await checkDialog();
+    });
+  }
+});
+
+test.describe('the viewings of the back office', () => {
+  const PREFIX = 'a11y-avs';
+  let account: Credentials;
+  let admin: APIRequestContext;
+  test.beforeAll(async () => {
+    account = createAdmin('a11y-visits');
+    admin = await signedInClient(account);
+  });
+  test.afterEach(async () => {
+    await cancelGuestVisits(admin);
+    await restoreDorm(admin, PREFIX);
+  });
+  test.afterAll(() => admin.dispose());
+
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`have no serious or critical axe violation at ${viewport.width}px`, async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      const rooms = (await freeRooms(request, 5)).map(({ number }) => number);
+      const { startsAt } = (await visitSlots(request)).at(-1)!;
+      const visit = { rooms, email: newEmail(PREFIX), note: 'มาดู 2 คน\nขอจอดรถ 1 คัน' };
+      const next = await makeVisit({ ...visit, startsAt });
+      const begun = await makeVisit({ ...visit, startsAt: daysAgo(1), email: newEmail(PREFIX) });
+      const over = await makeVisit({ ...visit, startsAt: daysAgo(2), email: newEmail(PREFIX) });
+      await post(admin, `/api/admin/visits/${over}/attended`);
+
+      await openAs(page, account, '/admin/visits');
+      const dialog = page.getByRole('dialog');
+      const day = new Date(startsAt).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+      await check(page);
+      await withSchedule(admin, { visitsEnabled: false }, async () => {
+        for (const view of ['day', 'week']) {
+          await page.goto(`/admin/visits?date=${day}&view=${view}`);
+          await expect(page.getByRole('main')).toContainText('ปิดรับนัดอยู่');
+          await check(page);
+        }
+        await page.goto(`/admin/visits?id=${next}`);
+        await expect(dialog).toContainText('ปิดรับนัดอยู่');
+        await check(page);
+        await dialog.getByRole('button', { name: 'เลื่อนนัด' }).click();
+        await expect(dialog).toContainText('ไม่มีรอบว่าง');
+        await check(page);
+      });
+      for (const [id, steps] of [
+        [next, ['ยืนยันนัด', 'เลื่อนนัด', 'ยกเลิกนัด']],
+        [begun, ['มาแล้ว', 'ไม่มา']],
+        [over, ['จองให้เลย']],
+      ] as const) {
+        await page.goto(`/admin/visits?id=${id}`);
+        for (const step of steps) {
+          await dialog.getByRole('button', { name: step, exact: true }).click();
+          await expect(dialog.getByText(/^กำลัง/)).toHaveCount(0);
+          await check(page);
+          if (step === 'เลื่อนนัด' || step === 'จองให้เลย') {
+            // Nothing is chosen yet.
+            await dialog.getByRole('button', { name: step, exact: true }).click();
+            await expect(dialog.getByRole('radiogroup').last()).toBeFocused();
+            await check(page);
+          }
+          await dialog.getByRole('button', { name: 'กลับ', exact: true }).click();
+        }
+      }
     });
   }
 });
