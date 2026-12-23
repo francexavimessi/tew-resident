@@ -38,6 +38,7 @@ describe('notificationPath', () => {
   it('follows a path to a page of this site', () => {
     expect(notificationPath('/admin/rooms?floor=3')).toBe('/admin/rooms?floor=3');
     expect(notificationPath('/rooms/301')).toBe('/rooms/301');
+    expect(notificationPath('/admin/bookings?id=1')).toBe('/admin/bookings?id=1');
   });
 
   it.each([

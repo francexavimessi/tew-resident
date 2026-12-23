@@ -8,6 +8,7 @@ import { useRef } from 'react';
 import { EmptyState } from '@/components/states/EmptyState';
 import { buttonVariants } from '@/components/ui/button';
 
+import { ListPager } from './ListPager';
 import { MarkAllReadButton } from './MarkAllReadButton';
 import { NotificationItems } from './NotificationItems';
 import { useUnreadCount } from './unread-count';
@@ -19,8 +20,7 @@ export function NotificationsView({ list }: { list: NotificationsPage }) {
   const router = useRouter();
   const { count } = useUnreadCount();
   const heading = useRef<HTMLHeadingElement>(null);
-  const { items, page, pageSize, total } = list;
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const { items, total } = list;
 
   return (
     <div className="max-w-3xl">
@@ -55,35 +55,7 @@ export function NotificationsView({ list }: { list: NotificationsPage }) {
           <NotificationItems items={items} />
         </div>
       )}
-      {items.length > 0 && lastPage > 1 ? (
-        <nav aria-label="หน้าของรายการ" className="mt-4 flex items-center justify-between gap-2">
-          {page > 1 ? (
-            <Link
-              href={pageHref(page - 1)}
-              prefetch={false}
-              className={buttonVariants({ variant: 'secondary' })}
-            >
-              ใหม่กว่า
-            </Link>
-          ) : (
-            <span />
-          )}
-          <span className="text-sm text-ink-muted">
-            หน้า {page} จาก {lastPage}
-          </span>
-          {page < lastPage ? (
-            <Link
-              href={pageHref(page + 1)}
-              prefetch={false}
-              className={buttonVariants({ variant: 'secondary' })}
-            >
-              เก่ากว่า
-            </Link>
-          ) : (
-            <span />
-          )}
-        </nav>
-      ) : null}
+      {items.length > 0 ? <ListPager list={list} hrefOf={pageHref} /> : null}
     </div>
   );
 }

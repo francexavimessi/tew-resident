@@ -34,7 +34,7 @@ export function ResultBar({ message, isProblem = false, onDismiss }: ResultBarPr
           )}
         >
           <Icon aria-hidden="true" className={cn('size-4 shrink-0', isProblem && 'text-cta')} />
-          <p className="min-w-0 flex-1">{message}</p>
+          <p className="min-w-0 flex-1 break-words">{message}</p>
           <button
             type="button"
             onClick={onDismiss}

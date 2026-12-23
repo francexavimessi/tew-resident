@@ -36,9 +36,12 @@ describe('DashboardView (AC-25)', () => {
     ).toEqual(['ชั้น', 'ทั้งหมด', 'ว่าง', 'ติดจอง', 'ไม่ว่าง', 'ปิดปรับปรุง']);
   });
 
-  it('does not link to the bookings page before it exists', () => {
+  it('links to the bookings that wait', () => {
     render(<DashboardView dashboard={makeDashboard()} />);
-    expect(within(card('การจองรออนุมัติ')).queryByRole('link')).toBeNull();
+    expect(within(card('การจองรออนุมัติ')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/admin/bookings?status=PENDING',
+    );
   });
 
   it.each([

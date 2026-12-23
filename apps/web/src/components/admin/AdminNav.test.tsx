@@ -22,10 +22,11 @@ describe('AdminNav', () => {
       '/',
     ]);
     const later = screen.getByRole('list', { name: 'เร็ว ๆ นี้' });
-    expect(within(later).getAllByRole('listitem')).toHaveLength(
-      ADMIN_SECTIONS.length - ready.length,
-    );
-    expect(within(later).getByText('การจอง')).toBeInTheDocument();
+    expect(
+      within(later)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(ADMIN_SECTIONS.filter(({ isReady }) => !isReady).map(({ label }) => label));
   });
 
   it.each([

@@ -104,6 +104,9 @@ test('the back office is for admins only, and says noindex (AC-8, AC-35)', async
     '/admin/rooms/types',
     '/admin/rooms/archived',
     '/admin/notifications',
+    '/admin/bookings',
+    '/admin/residents',
+    '/admin/blocklist',
   ]) {
     expect((await page.goto(path))?.status(), path).toBe(200);
     await expect(page.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
@@ -338,12 +341,16 @@ test('AC-25: the dashboard shows the numbers of the API', async ({ page }) => {
     ไม่ว่าง: rooms.byStatus.OCCUPIED,
     ปิดปรับปรุง: rooms.byStatus.MAINTENANCE,
     อัตราการเข้าพัก: `${occupancyPercent}%`,
-    การจองรออนุมัติ: pendingBookings,
+    // With the link below.
+    การจองรออนุมัติ: `${pendingBookings}ดูการจอง`,
   };
   for (const [name, value] of Object.entries(cards)) {
     await expect(page.getByRole('group', { name, exact: true })).toHaveText(`${name}${value}`);
   }
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(floors.length + 1);
+  await page.getByRole('link', { name: 'ดูการจอง' }).click();
+  await expect(page).toHaveURL('/admin/bookings?status=PENDING');
+  await expect(page.getByRole('link', { name: 'รออนุมัติ' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('AC-32: the bell counts, opens and marks read, and never leads to a missing page', async ({

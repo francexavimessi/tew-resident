@@ -22,6 +22,9 @@ const LOOK: Record<ItemStatus, readonly [label: string, icon: LucideIcon, classN
   CANCELLED: ['ยกเลิก', CircleX, OVER],
 };
 
+/** The word on the badge. */
+export const itemStatusLabel = (status: ItemStatus): string => LOOK[status][0];
+
 /** The status of a booking or viewing: a word and an icon, never colour alone (AC-6). */
 export function ItemStatusBadge({ status }: { status: ItemStatus }) {
   const [label, Icon, className] = LOOK[status];

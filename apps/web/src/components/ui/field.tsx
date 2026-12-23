@@ -170,6 +170,75 @@ export function CheckboxGroup({
   );
 }
 
+export interface RadioFieldProps {
+  name: string;
+  legend: string;
+  options: readonly { value: string; label: string; hint?: string }[];
+  /** Left out: nothing is chosen, so the person has to. */
+  defaultValue?: string | undefined;
+  onChange?: (value: string) => void;
+  error?: string | undefined;
+}
+
+/** One of a few choices, all in view. */
+export function RadioField({
+  name,
+  legend,
+  options,
+  defaultValue,
+  onChange,
+  error,
+}: RadioFieldProps) {
+  const id = useId();
+  return (
+    <fieldset className="min-w-0">
+      <legend id={`${id}-legend`} className="mb-1 text-sm font-semibold text-ink">
+        {legend}
+      </legend>
+      <div
+        role="radiogroup"
+        aria-labelledby={`${id}-legend`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        tabIndex={-1}
+        className="grid gap-2 rounded-xl outline-offset-4"
+      >
+        {options.map(({ value, label, hint }) => {
+          const hintId = `${id}-${value}`;
+          return (
+            <label
+              key={value}
+              className="flex min-h-11 items-start gap-2.5 rounded-xl border border-control-border bg-surface px-3 py-2.5 text-sm text-ink has-checked:border-primary has-checked:bg-primary-tint"
+            >
+              <input
+                type="radio"
+                name={name}
+                value={value}
+                defaultChecked={value === defaultValue}
+                onChange={() => onChange?.(value)}
+                aria-labelledby={`${hintId}-label`}
+                aria-describedby={hint && hintId}
+                className="size-5 shrink-0 accent-primary"
+              />
+              <span className="min-w-0">
+                <span id={`${hintId}-label`} className="block font-semibold">
+                  {label}
+                </span>
+                {hint ? (
+                  <span id={hintId} className="block text-ink-muted">
+                    {hint}
+                  </span>
+                ) : null}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </fieldset>
+  );
+}
+
 export const EmailField = (props: Omit<TextFieldProps, 'type'>) => (
   <TextField type="email" inputMode="email" autoCapitalize="none" spellCheck={false} {...props} />
 );

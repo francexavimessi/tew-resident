@@ -9,9 +9,12 @@ import {
   type Credentials,
   fillLogin,
   newEmail,
+  openAs,
+  post,
   setFirstPassword,
   signedInClient,
 } from './support/accounts.ts';
+import { bookFor, restoreDorm } from './support/admin-bookings.ts';
 import { allRooms } from './support/api.ts';
 import {
   cancelGuestBookings,
@@ -445,6 +448,80 @@ test.describe('the back office', () => {
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
       }
+    });
+  }
+});
+
+test.describe('the bookings of the back office', () => {
+  const PREFIX = 'a11y-abk';
+  let account: Credentials;
+  let admin: APIRequestContext;
+  test.beforeAll(async () => {
+    account = createAdmin('a11y-bookings');
+    admin = await signedInClient(account);
+  });
+  test.afterEach(() => restoreDorm(admin, PREFIX));
+  test.afterAll(() => admin.dispose());
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`have no serious or critical axe violation at ${viewport.width}px`, async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      const [first, second] = await freeRooms(request, 2);
+      const pending = await bookFor(admin, first!.number, newEmail(PREFIX));
+      const approved = await bookFor(admin, second!.number, newEmail(PREFIX));
+      await post(admin, `/api/admin/bookings/${approved.id}/approve`);
+      const resident = await checkIn(admin, PREFIX);
+      await post(admin, '/api/admin/blocklist', {
+        kind: 'EMAIL',
+        value: newEmail(PREFIX),
+        reason: 'ทดสอบ',
+      });
+
+      await openAs(page, account, '/admin/bookings');
+      const main = page.getByRole('main');
+      const dialog = page.getByRole('dialog');
+      const press = (name: string) =>
+        dialog.getByRole('button', { name, exact: true }).first().click();
+      const checkDialog = async () => {
+        await expect(dialog.getByText(/^กำลัง/)).toHaveCount(0);
+        await check(page);
+      };
+      await check(page);
+      await main.getByRole('button', { name: 'สร้างการจองแทน' }).click();
+      await checkDialog();
+      await press('สร้างการจอง');
+      await expect(dialog.getByRole('combobox', { name: 'ห้อง' })).toBeFocused();
+      await checkDialog();
+      await page.keyboard.press('Escape');
+
+      for (const [url, steps] of [
+        [`/admin/bookings?id=${pending.id}`, ['อนุมัติ', 'ปฏิเสธ', 'บล็อกอีเมลนี้']],
+        [`/admin/bookings?id=${approved.id}`, ['เช็กอิน', 'ยกเลิกการจอง']],
+        [`/admin/residents?id=${resident.tenancyId}`, ['เช็กเอาต์']],
+      ] as const) {
+        await page.goto(url);
+        await checkDialog();
+        for (const step of steps) {
+          await press(step);
+          await checkDialog();
+          await press('กลับ');
+        }
+      }
+      for (const path of ['/admin/residents', '/admin/blocklist', '/admin/bookings?page=99']) {
+        await page.goto(path);
+        await check(page);
+      }
+      await page.goto('/admin/blocklist');
+      await main.getByRole('button', { name: 'บล็อกผู้ติดต่อ' }).click();
+      await press('บล็อก');
+      await checkDialog();
     });
   }
 });
