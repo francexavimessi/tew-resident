@@ -467,6 +467,10 @@ export async function getSite(db: Queryable, indexable: boolean): Promise<Public
       lineId: settings.lineId,
       waterSatangPerUnit: settings.waterRateSatang,
       electricSatangPerUnit: settings.electricRateSatang,
+      features: {
+        requireDepositSlip: settings.requireDepositSlip,
+        visitsEnabled: settings.visitsEnabled,
+      },
     })
     .from(settings)
     .where(eq(settings.id, 1));
@@ -541,7 +545,7 @@ export async function getSite(db: Queryable, indexable: boolean): Promise<Public
         ? null
         : { minRentSatang: totals.minRentSatang, maxRentSatang: totals.maxRentSatang },
     indexable,
-    features: {},
+    features: profile.features,
     ogImage: ogImageOf(firstHero ?? null),
   };
 }

@@ -22,6 +22,7 @@ import {
   svg,
   webp,
 } from '../../test/fixtures/files';
+import { QR_TEXT, qrPng, scanQr } from '../../test/fixtures/files/qr';
 import { MAX_UPLOAD_BYTES } from '../db/schema/files';
 import { DomainError } from '../http/errors';
 import type { StorageDriver } from './driver';
@@ -35,6 +36,7 @@ import {
   PRIVATE_IMAGE_VARIANT,
   PUBLIC_VARIANTS,
   publicVariantFor,
+  QR_VARIANT,
   storeUpload,
   type StoredUpload,
   variantKey,
@@ -281,6 +283,34 @@ describe('variants (AC-37, AC-40, AC-43, R13)', () => {
       expect(meta).toMatchObject({ format: 'webp', width: 1600 });
     },
   );
+});
+
+describe('PAYMENT_QR (AC-44)', () => {
+  const store = async (data: Buffer) => {
+    const upload = await storeUpload(storage, { kind: 'PAYMENT_QR', data });
+    expect(upload.variants).toEqual([QR_VARIANT]);
+    expect(await storedPaths()).toEqual([variantKey(upload.storageKey, QR_VARIANT)]);
+    return readVariant(upload, QR_VARIANT);
+  };
+  const pixels = (data: Buffer) => sharp(data).toColourspace('srgb').raw().toBuffer();
+
+  it('is kept as PNG without losing a pixel', async () => {
+    const original = await qrPng();
+    const stored = await store(original);
+    expect((await sharp(stored).metadata()).format).toBe('png');
+    expect((await pixels(stored)).equals(await pixels(original))).toBe(true);
+  });
+
+  it('is made at most 1024 px on its longer side, and can still be scanned', async () => {
+    const stored = await store(await qrPng({ pixelsPerModule: 90 }));
+    expect(await sharp(stored).metadata()).toMatchObject({ width: 1024, height: 1024 });
+    expect(await scanQr(stored)).toBe(QR_TEXT);
+  });
+
+  it('keeps a poster around the QR whole', async () => {
+    const poster = await png({ width: 1500, height: 3000 });
+    expect(await sharp(await store(poster)).metadata()).toMatchObject({ width: 512, height: 1024 });
+  });
 });
 
 describe('large pictures (memory, B4)', () => {

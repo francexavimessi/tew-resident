@@ -22,6 +22,11 @@ function collectFields(issues: Iterable<{ field: string; message: string }>): Fi
   return fields;
 }
 
+const NOT_FOUND_BODY: ErrorBody = {
+  error: { code: 'NOT_FOUND', message: GENERIC_MESSAGES.NOT_FOUND },
+};
+const NOT_FOUND_RESPONSE: ErrorResponse = { status: 404, body: NOT_FOUND_BODY };
+
 function validationResponse(fields: FieldErrors): ErrorResponse {
   return {
     status: 400,
@@ -57,6 +62,8 @@ export function toErrorResponse(error: unknown): ErrorResponse {
 
   // Request failed a route schema (body, querystring, params or headers).
   if (hasZodFastifySchemaValidationErrors(error)) {
+    // A path with a malformed id names nothing, like one with an unknown id.
+    if (error.validationContext === 'params') return NOT_FOUND_RESPONSE;
     return validationResponse(
       collectFields(
         error.validation.map((issue) => ({
@@ -79,12 +86,7 @@ export function toErrorResponse(error: unknown): ErrorResponse {
   // Fastify and plugin errors for bad requests: malformed JSON, body too large, wrong content type.
   const statusCode = statusCodeOf(error);
   if (statusCode !== undefined && statusCode >= 400 && statusCode < 500) {
-    if (statusCode === 404) {
-      return {
-        status: 404,
-        body: { error: { code: 'NOT_FOUND', message: GENERIC_MESSAGES.NOT_FOUND } },
-      };
-    }
+    if (statusCode === 404) return NOT_FOUND_RESPONSE;
     if (statusCode === 413) {
       return {
         status: 413,
@@ -126,10 +128,6 @@ export function errorHandler(error: unknown, request: FastifyRequest, reply: Fas
   }
   return reply.code(status).send(body);
 }
-
-const NOT_FOUND_BODY: ErrorBody = {
-  error: { code: 'NOT_FOUND', message: GENERIC_MESSAGES.NOT_FOUND },
-};
 
 export function notFoundHandler(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send(NOT_FOUND_BODY);

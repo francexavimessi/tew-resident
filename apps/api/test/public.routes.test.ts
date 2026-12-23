@@ -744,7 +744,7 @@ describe('GET /api/public/site (AC-31)', () => {
       rooms: { availableCount: 2, totalCount: 5 },
       priceRange: { minRentSatang: 300_000, maxRentSatang: 600_000 },
       indexable: false,
-      features: {},
+      features: { requireDepositSlip: false, visitsEnabled: false },
       ogImage: `/media/${hero.id}/og.jpg`,
     } satisfies PublicSite);
   });

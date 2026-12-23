@@ -10,13 +10,14 @@ import {
   publicSiteSchema,
   publicSitemapSchema,
 } from '@tew-resident/shared/schemas/public';
-import type { FastifyPluginCallback, onSendHookHandler } from 'fastify';
+import type { FastifyPluginCallback } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import type { Queryable } from '../../db/client';
 import { DomainError, GENERIC_MESSAGES } from '../../http/errors';
 import { notFoundHandler } from '../../http/error-handler';
+import { noStore } from '../../http/no-store';
 import {
   getRoomDetail,
   getSite,
@@ -44,11 +45,6 @@ export interface PublicRoutesOptions {
   /** SITE_INDEXABLE. */
   indexable: boolean;
 }
-
-const noStore: onSendHookHandler = (_request, reply, payload, done) => {
-  reply.header('cache-control', 'no-store');
-  done(null, payload);
-};
 
 const PUBLIC = { access: 'PUBLIC' } as const;
 

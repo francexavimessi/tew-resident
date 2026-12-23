@@ -2,7 +2,7 @@ import type { FastifyPluginCallback, FastifyReply, onSendHookHandler } from 'fas
 
 import { DomainError, GENERIC_MESSAGES } from '../../http/errors';
 import { variesByAccept } from '../../storage/uploads';
-import { type ActorResolver, resolveNoActor } from './access';
+import { type ActorResolver, resolveNobody } from './access';
 import { type FilesService, isFileId, type ServedFile } from './service';
 
 /**
@@ -14,17 +14,17 @@ import { type FilesService, isFileId, type ServedFile } from './service';
  *   GET /api/files/:fileId         private files, by the access resolver; private, no-store, noindex
  *
  * Anything that is not served is 404: unknown ids, sizes, private files under /media, someone
- * else's file. /api/files answers 401 before looking anything up when there is no actor.
+ * else's file. /api/files answers 401 without an account, unless a booker may open the file.
  * Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`,
  * and file names are `<fileId>.<ext>`.
  *
- * Mount with `app.register(filesRoutes, { files, resolveActor })` (no prefix: the paths are
+ * Mount with `app.register(filesRoutes, { files, resolveActors })` (no prefix: the paths are
  * absolute). Upload routes belong to the features that own the files (T19, T22, T25, T37, T38).
  */
 export interface FilesRoutesOptions {
   files: FilesService;
   /** Who is asking for a private file. Defaults to nobody: every request gets 401. */
-  resolveActor?: ActorResolver;
+  resolveActors?: ActorResolver;
 }
 
 const CACHE_PUBLIC = 'public, max-age=31536000, immutable';
@@ -68,7 +68,7 @@ const privateHeaders: onSendHookHandler = (_request, reply, payload, done) => {
 };
 
 export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, options, done) => {
-  const { files, resolveActor = resolveNoActor } = options;
+  const { files, resolveActors = resolveNobody } = options;
 
   app.addHook('onSend', fileSecurityHeaders);
 
@@ -115,12 +115,15 @@ export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, opti
       // A malformed id names no file for anyone, so it is 404 before authentication.
       if (!isFileId(fileId)) throw notFound();
 
-      const actor = await resolveActor(request, reply);
-      if (!actor) throw new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบก่อนเปิดไฟล์นี้');
-
-      const file = await files.openPrivate(fileId, actor);
-      if (!file) throw notFound();
-      return sendFile(reply, file);
+      const actors = await resolveActors(request, reply);
+      const file = actors.length === 0 ? null : await files.openPrivate(fileId, actors);
+      if (file) return sendFile(reply, file);
+      // To a booker, as to a guest, everything else is for accounts: the answer does not tell
+      // whether there is such a file. (T22: 404 for a deposit slip of someone else.)
+      if (!actors.some(({ kind }) => kind === 'ACCOUNT')) {
+        throw new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบก่อนเปิดไฟล์นี้');
+      }
+      throw notFound();
     },
   );
 

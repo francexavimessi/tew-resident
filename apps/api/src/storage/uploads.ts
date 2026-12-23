@@ -24,7 +24,8 @@ import { createWorkQueue } from './work-queue';
  *     in this process, with a short queue behind them. A picture at the limits still takes seconds
  *     of CPU and a few hundred MB, so routes need their own rate limits.
  *   - The original is never stored. Public kinds get `w480`/`w960`/`w1600` as AVIF and WebP plus
- *     `og.jpg` (1200×630); private pictures get `w1600.webp`; a PDF is kept as it is.
+ *     `og.jpg` (1200×630); private pictures get `w1600.webp`, the payment QR a
+ *     lossless `qr.png`; a PDF is kept as it is.
  *   - The id and storage key are made here: `<kind>/<id[0..2]>/<id>`, variants below it.
  */
 
@@ -51,6 +52,10 @@ export const PUBLIC_VARIANTS = [
 
 /** The one variant of a private picture (slips, maintenance photos). */
 export const PRIVATE_IMAGE_VARIANT = 'w1600.webp';
+/** The one variant of a PAYMENT_QR: without loss, so it can still be scanned (AC-44). */
+export const QR_VARIANT = 'qr.png';
+/** Longest side of QR_VARIANT; a smaller picture keeps its size. */
+const QR_MAX_SIDE = 1024;
 /** A PDF slip, kept byte for byte. */
 export const PDF_VARIANT = 'file.pdf';
 
@@ -121,6 +126,7 @@ const CONTENT_TYPES: Record<string, string> = {
   avif: 'image/avif',
   webp: 'image/webp',
   jpg: 'image/jpeg',
+  png: 'image/png',
   pdf: PDF_TYPE,
 };
 
@@ -189,6 +195,11 @@ export function publicVariantFor(size: string, accept: string | undefined): stri
 /** True when the variant served for `size` depends on Accept (callers send `Vary: Accept`). */
 export function variesByAccept(size: string): boolean {
   return WIDTH_SIZES.has(size);
+}
+
+/** The variant that a private picture of this kind is stored as. */
+export function privateImageVariant(kind: FileKind): string {
+  return kind === 'PAYMENT_QR' ? QR_VARIANT : PRIVATE_IMAGE_VARIANT;
 }
 
 function allowedTypes(kind: FileKind): readonly string[] {
@@ -279,6 +290,13 @@ function encodeVariant({ data, info, original }: WorkingPicture, variant: string
       .jpeg(ENCODE.jpeg)
       .toBuffer();
   }
+  if (variant === QR_VARIANT) {
+    return picture
+      .resize({ width: QR_MAX_SIDE, height: QR_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+  }
   const match = /^w(\d+)\.(avif|webp)$/.exec(variant);
   if (!match) throw new Error(`Unknown variant: ${variant}`);
   const targetWidth = Math.min(Number(match[1]), width); // never enlarged
@@ -347,7 +365,7 @@ export async function storeUpload(
   if (detected.mime === PDF_TYPE) {
     variants = [{ name: PDF_VARIANT, data }];
   } else {
-    const names = isPublicKind(kind) ? PUBLIC_VARIANTS : [PRIVATE_IMAGE_VARIANT];
+    const names = isPublicKind(kind) ? PUBLIC_VARIANTS : [privateImageVariant(kind)];
     ({ picture, variants } = await processPicture(async () => {
       const size = await inspectPicture(kind, data);
       return { picture: size, variants: await encodeVariants(data, size, names) };

@@ -69,8 +69,8 @@ export interface FilesService {
   deleteFile(fileId: string): Promise<boolean>;
   /** A public picture (ROOM_PHOTO, DORM_IMAGE) at `size`, by Accept. Null means 404. */
   openPublic(fileId: string, size: string, accept: string | undefined): Promise<ServedFile | null>;
-  /** A private file the actor may open (access.ts). Null means 404, whatever the reason. */
-  openPrivate(fileId: string, actor: FileActor): Promise<ServedFile | null>;
+  /** A private file that one of the actors may open (access.ts). Null, whatever the reason. */
+  openPrivate(fileId: string, actors: readonly FileActor[]): Promise<ServedFile | null>;
   /** The branded placeholder at `size`, by Accept. Null means 404. */
   openPlaceholder(size: string, accept: string | undefined): Promise<ServedPlaceholder | null>;
 }
@@ -167,7 +167,7 @@ export function createFilesService({ db, storage, log = noLog }: FilesServiceDep
       return openVariant(fileId, row.storageKey, variant);
     },
 
-    async openPrivate(fileId, actor) {
+    async openPrivate(fileId, actors) {
       if (!isFileId(fileId)) return null;
       const [row] = await db
         .select({
@@ -178,8 +178,8 @@ export function createFilesService({ db, storage, log = noLog }: FilesServiceDep
         })
         .from(files)
         .where(eq(files.id, fileId));
-      if (!row || !canOpenPrivateFile(actor, row)) return null;
-      // Private files have one variant: w1600.webp for a picture, file.pdf for a PDF.
+      if (!row || !actors.some((actor) => canOpenPrivateFile(actor, row))) return null;
+      // Private files have one variant: w1600.webp or qr.png for a picture, file.pdf for a PDF.
       const [variant] = row.variants;
       return variant ? openVariant(fileId, row.storageKey, variant) : null;
     },

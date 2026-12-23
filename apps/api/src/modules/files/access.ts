@@ -1,36 +1,50 @@
+import type { UserRole } from '@tew-resident/shared/schemas/auth';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import type { userRole } from '../../db/schema/enums';
+import { DomainError } from '../../http/errors';
 import type { FileKind } from '../../storage/uploads';
+import type { Booker } from '../booker/session';
 
 /**
  * Who may open a private file through `GET /api/files/:fileId` (plan A4: decided per kind, AC-4,
  * AC-22). Public pictures are served by `/media` and never here.
  */
 
-/** The signed-in person asking for a file. */
-export interface FileActor {
-  userId: string;
-  role: (typeof userRole.enumValues)[number];
+/** Who asks for a file. One browser can be both at once: each session counts by itself. */
+export type FileActor =
+  { kind: 'ACCOUNT'; userId: string; role: UserRole } | { kind: 'BOOKER'; booker: Booker };
+
+/**
+ * The seam between the files routes and authentication: everyone this request comes from, or an
+ * empty list. The app uses resolveSessions. The route has access FILE (http/guards.ts), so a
+ * resolver may read the account session and the booker session.
+ */
+export type ActorResolver = (request: FastifyRequest, reply: FastifyReply) => Promise<FileActor[]>;
+
+export const resolveNobody: ActorResolver = () => Promise.resolve([]);
+
+/** The session, or null for "not signed in". Every other refusal goes on. */
+async function orSignedOut<T>(session: Promise<T>): Promise<T | null> {
+  try {
+    return await session;
+  } catch (error) {
+    if (error instanceof DomainError && error.code === 'UNAUTHENTICATED') return null;
+    throw error;
+  }
 }
 
 /**
- * The seam between the files routes and authentication: who is asking, or null for nobody. The app
- * uses resolveAccount. The route has access FILE (http/guards.ts), so a resolver may read the
- * account session and the booker session. T22 adds bookers (DEPOSIT_SLIP) and T19 the PAYMENT_QR
- * rules below.
+ * The account session and the booker session. Throws PASSWORD_CHANGE_REQUIRED for an account that
+ * must change its password first, also when there is a booker session.
  */
-export type ActorResolver = (
-  request: FastifyRequest,
-  reply: FastifyReply,
-) => Promise<FileActor | null>;
-
-export const resolveNoActor: ActorResolver = () => Promise.resolve(null);
-
-/** The account session. Throws UNAUTHENTICATED for a guest, or PASSWORD_CHANGE_REQUIRED. */
-export const resolveAccount: ActorResolver = async (request, reply) => {
-  const { id, role } = await request.server.authenticate(request, reply);
-  return { userId: id, role };
+export const resolveSessions: ActorResolver = async (request, reply) => {
+  const { server } = request;
+  const user = await orSignedOut(server.authenticate(request, reply));
+  const booker = await orSignedOut(server.authenticateBooker(request, reply));
+  return [
+    ...(user ? [{ kind: 'ACCOUNT', userId: user.id, role: user.role } as const] : []),
+    ...(booker ? [{ kind: 'BOOKER', booker } as const] : []),
+  ];
 };
 
 export interface FileAccessSubject {
@@ -40,9 +54,11 @@ export interface FileAccessSubject {
 
 type Rule = (actor: FileActor, file: FileAccessSubject) => boolean;
 
-const isAdmin: Rule = (actor) => actor.role === 'ADMIN';
+const isAdmin: Rule = (actor) => actor.kind === 'ACCOUNT' && actor.role === 'ADMIN';
 const ownerOrAdmin: Rule = (actor, file) =>
-  actor.role === 'ADMIN' || (file.ownerUserId !== null && file.ownerUserId === actor.userId);
+  isAdmin(actor, file) ||
+  (actor.kind === 'ACCOUNT' && file.ownerUserId !== null && file.ownerUserId === actor.userId);
+const anyone: Rule = () => true;
 const never: Rule = () => false;
 
 /**
@@ -58,8 +74,8 @@ const RULES: Record<FileKind, Rule> = {
   DEPOSIT_SLIP: isAdmin,
   PAYMENT_SLIP: ownerOrAdmin,
   MAINTENANCE_PHOTO: ownerOrAdmin,
-  // Closed to everyone else until T19 adds: signed-in residents and booker sessions (AC-44).
-  PAYMENT_QR: isAdmin,
+  // Whoever has to pay: any account and any booker session, never a guest (AC-44).
+  PAYMENT_QR: anyone,
 };
 
 export function canOpenPrivateFile(actor: FileActor, file: FileAccessSubject): boolean {

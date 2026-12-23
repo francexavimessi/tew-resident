@@ -9,7 +9,13 @@ import type { RegisteredRoute, RouteAccess } from '../src/http/guards';
 import { openSession } from '../src/modules/auth/session';
 import { openBookerSession } from '../src/modules/booker/session';
 import type { StorageDriver } from '../src/storage/driver';
-import { type FileKind, isPublicKind, storageKeyFor, variantKey } from '../src/storage/uploads';
+import {
+  type FileKind,
+  isPublicKind,
+  privateImageVariant,
+  storageKeyFor,
+  variantKey,
+} from '../src/storage/uploads';
 import { type TestApi, testPasswordHash } from './auth-client';
 import {
   type Booking,
@@ -152,7 +158,7 @@ async function createWorld(
     visit,
     async file(kind, ownerUserId) {
       const id = randomUUID();
-      const variant = isPublicKind(kind) ? 'w480.webp' : 'w1600.webp';
+      const variant = isPublicKind(kind) ? 'w480.webp' : privateImageVariant(kind);
       const storageKey = storageKeyFor(kind, id);
       await storage.put(variantKey(storageKey, variant), Buffer.from('test picture'));
       return createFile(db, { id, kind, ownerUserId, storageKey, variants: [variant] });

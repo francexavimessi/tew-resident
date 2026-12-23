@@ -74,6 +74,22 @@ export async function revokePasswordTokens(db: Queryable, userId: string): Promi
     .where(and(eq(passwordTokens.userId, userId), isNull(passwordTokens.usedAt)));
 }
 
+/** Lets a person in whose email was locked by wrong passwords, once they have a new password. */
+export async function forgetFailedLogins(
+  db: Queryable,
+  keys: RateKeys,
+  email: string,
+): Promise<void> {
+  await db
+    .delete(rateEvents)
+    .where(
+      and(
+        eq(rateEvents.kind, 'LOGIN_FAIL'),
+        eq(rateEvents.keyHmac, keys.email(email.toLowerCase())),
+      ),
+    );
+}
+
 /** For the password someone chose; `field` is where the form shows the message. */
 export function assertPasswordLength(role: UserRole, password: string, field: string): void {
   const length = minPasswordLength(role);
@@ -136,14 +152,7 @@ export async function consume(
       .where(eq(users.id, user.id));
     await revokePasswordTokens(tx, user.id);
     await revokeUserSessions(tx, user.id);
-    await tx
-      .delete(rateEvents)
-      .where(
-        and(
-          eq(rateEvents.kind, 'LOGIN_FAIL'),
-          eq(rateEvents.keyHmac, keys.email(user.email.toLowerCase())),
-        ),
-      );
+    await forgetFailedLogins(tx, keys, user.email);
     return openSession(tx, user, client);
   });
 }

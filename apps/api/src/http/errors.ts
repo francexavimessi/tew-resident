@@ -20,6 +20,18 @@ export const ERROR_STATUS = {
   ACTIVE_VISIT_EXISTS: 409,
   SLOT_FULL: 409,
   EMAIL_IS_ADMIN: 409,
+  /** Another account has this email. */
+  EMAIL_ALREADY_EXISTS: 409,
+  /** Admins cannot close or reset their own account. */
+  OWN_ACCOUNT: 409,
+  /** Nobody could open the back office any more. */
+  LAST_ADMIN: 409,
+  /** The person still lives here, so the account stays open. */
+  ACTIVE_TENANCY_EXISTS: 409,
+  /** The code of a room type or amenity is taken. */
+  DUPLICATE_CODE: 409,
+  /** A new order does not hold exactly the items of the list; load it again. */
+  LIST_CHANGED: 409,
   DUPLICATE_ROOM_NUMBER: 409,
   ROOM_IN_USE: 409,
   INVALID_TRANSITION: 409,

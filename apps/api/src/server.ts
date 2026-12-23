@@ -2,6 +2,7 @@ import { buildApp } from './app';
 import { EnvError, loadEnv, type Env } from './config/env';
 import { createDb } from './db/client';
 import { createLogger } from './log';
+import { createMailer } from './mail/mailer';
 import { createNotificationRuntime, runsOutboxInApi } from './modules/notifications/runtime';
 
 function loadEnvOrExit(): Env {
@@ -23,10 +24,11 @@ async function main(): Promise<void> {
     // Called only after the app exists: the pool connects on the first query.
     onIdleError: (error) => app.log.warn({ err: error }, 'idle database connection failed'),
   });
-  const app = buildApp(env, { db: connection.db });
+  const mailer = createMailer(env);
+  const app = buildApp(env, { db: connection.db, mailer });
   // T24: the worker takes this over; until then only `pnpm dev` sends notifications.
   const outbox = runsOutboxInApi(env.NODE_ENV)
-    ? createNotificationRuntime(env, { db: connection.db, log: app.log }).loop
+    ? createNotificationRuntime(env, { db: connection.db, mailer, log: app.log }).loop
     : undefined;
   // Runs after the server stops taking requests and in-flight ones finish.
   app.addHook('onClose', async () => {

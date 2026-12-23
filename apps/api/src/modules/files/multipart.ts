@@ -33,6 +33,12 @@ export interface Upload {
   fields: Record<string, string>;
 }
 
+/** The bytes of an upload that must have a file. Throws 400 VALIDATION for `file`. */
+export function requireFile({ file }: Upload): Buffer {
+  if (file === null) throw validation(UPLOAD_MESSAGES.empty);
+  return file;
+}
+
 const ONE_FILE = 'ส่งไฟล์ได้ครั้งละ 1 ไฟล์ ในช่อง file';
 
 function validation(message: string = GENERIC_MESSAGES.VALIDATION): DomainError {

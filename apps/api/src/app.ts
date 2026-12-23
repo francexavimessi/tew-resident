@@ -20,13 +20,19 @@ import { errorHandler, notFoundHandler } from './http/error-handler';
 import { createRouteGuards } from './http/guards';
 import { originCheck } from './http/origin-check';
 import { createLogger } from './log';
+import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/routes';
+import { catalogRoutes } from './modules/catalog/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
-import { resolveAccount } from './modules/files/access';
+import { resolveSessions } from './modules/files/access';
 import { filesRoutes } from './modules/files/routes';
 import { createFilesService } from './modules/files/service';
 import { healthRoutes, type HealthRoutesOptions } from './modules/health/routes';
+import { notificationsRoutes } from './modules/notifications/routes';
 import { publicRoutes } from './modules/public/routes';
+import { roomTypesRoutes } from './modules/room-types/routes';
+import { settingsRoutes } from './modules/settings/routes';
+import { usersRoutes } from './modules/users/routes';
 import { createLocalStorageDriver } from './storage/local-driver';
 
 /** Ids from the web app or Caddy are kept only if they are short and plain; otherwise a new UUID. */
@@ -58,6 +64,8 @@ export interface BuildAppOptions {
    * and closes it.
    */
   db?: Database;
+  /** For the test email of the settings. Without SMTP_URL null, the default. */
+  mailer?: Mailer | null;
   /** Test hooks for /api/health: a different ping or time limit. */
   health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'>;
 }
@@ -114,7 +122,7 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
   // Uploads: one file of at most 5 MiB per request; routes read it with readUpload (T3).
   void app.register(multipart, MULTIPART_OPTIONS);
 
-  const { db } = options;
+  const { db, mailer = null } = options;
   void app.register(healthRoutes, {
     version: env.APP_VERSION,
     ping: options.health?.ping ?? (db ? () => db.execute(sql`SELECT 1`) : undefined),
@@ -130,9 +138,14 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
     void app.register(authPlugin, { db });
     void app.register(bookerPlugin, { db });
     void app.register(authRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
-    // /media/* for everyone; /api/files/* for the account session.
-    void app.register(filesRoutes, { files, resolveActor: resolveAccount });
+    // /media/* for everyone; /api/files/* for the account and booker sessions.
+    void app.register(filesRoutes, { files, resolveActors: resolveSessions });
     void app.register(publicRoutes, { prefix: '/api/public', db, indexable: env.SITE_INDEXABLE });
+    void app.register(settingsRoutes, { db, files, mailer, hmacKey: env.AUTH_HMAC_KEY });
+    void app.register(roomTypesRoutes, { db, files });
+    void app.register(catalogRoutes, { db });
+    void app.register(usersRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
+    void app.register(notificationsRoutes, { db });
   }
 
   return app;

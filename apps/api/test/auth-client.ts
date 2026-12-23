@@ -3,6 +3,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { type App, buildApp } from '../src/app';
 import { loadEnv } from '../src/config/env';
 import type { Database } from '../src/db/client';
+import type { Mailer } from '../src/mail/mailer';
 import { hashPassword } from '../src/modules/auth/password';
 import { TEST_HMAC_KEY, TEST_SITE_URL } from './mail-capture';
 
@@ -34,7 +35,11 @@ export interface TestApi {
   login(email: string, password?: string): Promise<string>;
 }
 
-export function createTestApi(db: Database, env: Record<string, string> = {}): TestApi {
+export function createTestApi(
+  db: Database,
+  env: Record<string, string> = {},
+  { mailer = null }: { mailer?: Mailer | null } = {},
+): TestApi {
   const lines: string[] = [];
   const app = buildApp(
     loadEnv({
@@ -45,7 +50,7 @@ export function createTestApi(db: Database, env: Record<string, string> = {}): T
       AUTH_HMAC_KEY: TEST_HMAC_KEY,
       ...env,
     }),
-    { db, logDestination: { write: (line: string) => void lines.push(line) } },
+    { db, mailer, logDestination: { write: (line: string) => void lines.push(line) } },
   );
 
   const api: TestApi = {

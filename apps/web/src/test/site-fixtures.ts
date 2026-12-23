@@ -28,7 +28,7 @@ export function makeSite(overrides: Partial<PublicSite> = {}): PublicSite {
     rooms: { availableCount: 17, totalCount: 50 },
     priceRange: { minRentSatang: 300_000, maxRentSatang: 650_000 },
     indexable: false,
-    features: {},
+    features: { requireDepositSlip: false, visitsEnabled: false },
     ogImage: '/media/hero-1/og.jpg',
     ...overrides,
   };

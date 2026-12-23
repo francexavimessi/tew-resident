@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+
 import { type Algorithm, hash, verify } from '@node-rs/argon2';
 
 /**
@@ -56,3 +58,14 @@ export async function verifyPassword(
     return verifyNothing(password);
   }
 }
+
+const TEMPORARY_PASSWORD_LENGTH = 12;
+/** Without 0 O 1 l I, which people mix up when they read a password aloud. */
+const READABLE = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+
+/** For an admin to hand over once; the person must change it at the next login (AC-33). */
+export const createTemporaryPassword = (): string =>
+  Array.from(
+    { length: TEMPORARY_PASSWORD_LENGTH },
+    () => READABLE[randomInt(READABLE.length)],
+  ).join('');

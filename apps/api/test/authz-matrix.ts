@@ -1,8 +1,26 @@
-import { passwordTokens } from '../src/db/schema';
+import { sql } from 'drizzle-orm';
+
+import {
+  dormImages,
+  moveInFees,
+  nearbyPlaces,
+  notifications,
+  passwordTokens,
+  settings,
+} from '../src/db/schema';
 import { createToken } from '../src/security/tokens';
+import { multipartForm } from './admin-client';
 import { TEST_PASSWORD, testPasswordHash } from './auth-client';
-import type { MatrixRow, World } from './authz-harness';
-import { createUser } from './factories';
+import type { MatrixRow, RequestParts, World } from './authz-harness';
+import {
+  createAmenity,
+  createOutboxEvent,
+  createRoomTag,
+  createRoomType,
+  createUser,
+  type FileRow,
+} from './factories';
+import { png } from './fixtures/files';
 
 /**
  * The authorization matrix (AC-8): who gets what from every route of the API. A route without a
@@ -78,6 +96,73 @@ async function passwordLink({ db, owner }: World): Promise<string> {
 
 const NEW_PASSWORD = 'test-only-new-password-5678';
 
+const picture = async (fields: Record<string, string> = {}): Promise<RequestParts> =>
+  multipartForm({ file: await png({ width: 16, height: 12 }), fields });
+
+async function heroImage(world: World) {
+  const file: FileRow = await world.file('DORM_IMAGE');
+  return inserted(
+    await world.db.insert(dormImages).values({ fileId: file.id, altText: 'หอพัก' }).returning(),
+  );
+}
+
+function inserted<T>([row]: T[]): T {
+  if (row === undefined) throw new Error('insert returned no row');
+  return row;
+}
+
+async function notificationOf({ db }: World, recipientUserId: string): Promise<string> {
+  const { id: eventId } = await createOutboxEvent(db);
+  const row = { recipientUserId, eventId, title: 'ก', linkPath: '/admin' };
+  return inserted(
+    await db
+      .insert(notifications)
+      .values({ ...row, type: 'BOOKING_CREATED' })
+      .returning(),
+  ).id;
+}
+
+/** The rows of a list an admin keeps: read, add, reorder, change and remove. */
+function listRows(
+  path: `/api/admin/${string}`,
+  create: (world: World) => Promise<{ id: string }>,
+  { added, change }: { added: object; change: object },
+): MatrixRow[] {
+  const one = async (world: World) => ({ params: { id: (await create(world)).id } });
+  return [
+    { route: `GET ${path}`, ...forAdmins(200) },
+    { route: `POST ${path}`, ...forAdmins(201), request: () => ({ payload: added }) },
+    { route: `PUT ${path}/order`, ...forAdmins(200), request: wholeList(path) },
+    {
+      route: `PATCH ${path}/:id`,
+      ...forAdmins(200),
+      request: async (world) => ({ ...(await one(world)), payload: change }),
+    },
+    { route: `DELETE ${path}/:id`, ...forAdmins(200), request: one },
+  ];
+}
+
+const LIST_TABLES: Record<string, string> = {
+  '/api/admin/room-types': 'room_types',
+  '/api/admin/room-tags': 'room_tags',
+  '/api/admin/amenities': 'amenities',
+  '/api/admin/move-in-fees': 'move_in_fees',
+  '/api/admin/nearby-places': 'nearby_places',
+  '/api/admin/settings/hero-images': 'dorm_images',
+};
+
+/** A new order needs every id of the list, which other actors' data is in as well. */
+const wholeList =
+  (path: string) =>
+  async ({ db }: World): Promise<RequestParts> => {
+    const table = LIST_TABLES[path];
+    if (table === undefined) throw new Error(`no table for ${path}`);
+    const { rows } = await db.execute<{ id: string }>(
+      sql`SELECT id FROM ${sql.identifier(table)} ORDER BY id`,
+    );
+    return { payload: { ids: rows.map(({ id }) => id) } };
+  };
+
 export const MATRIX: MatrixRow[] = [
   // Health and public pages
   { route: 'GET /api/health/live', ...forEveryone(200) },
@@ -115,9 +200,9 @@ export const MATRIX: MatrixRow[] = [
   },
   {
     route: 'GET /api/files/:fileId',
-    note: 'PAYMENT_QR (T19 opens it to accounts and bookers)',
+    note: 'PAYMENT_QR',
     access: 'FILE',
-    statuses: statuses(401, 401, 401, 404, 404, 200),
+    statuses: statuses(401, 200, 200, 200, 200, 200),
     request: async (world) => ({ params: { fileId: (await world.file('PAYMENT_QR')).id } }),
   },
   ...(['PAYMENT_SLIP', 'MAINTENANCE_PHOTO'] as const).flatMap((kind): MatrixRow[] => [
@@ -176,5 +261,123 @@ export const MATRIX: MatrixRow[] = [
     route: 'POST /api/me/password',
     ...forAccounts(200),
     request: () => ({ payload: { currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD } }),
+  },
+
+  // Payment details
+  { route: 'GET /api/my/payment-info', ...forAccounts(200) },
+
+  // Back office: settings
+  { route: 'GET /api/admin/settings', ...forAdmins(200) },
+  {
+    route: 'PUT /api/admin/settings',
+    ...forAdmins(200),
+    request: () => ({ payload: { holdHours: 24 } }),
+  },
+  { route: 'POST /api/admin/settings/logo', ...forAdmins(200), request: () => picture() },
+  { route: 'DELETE /api/admin/settings/logo', ...forAdmins(200) },
+  { route: 'PUT /api/admin/settings/payment-qr', ...forAdmins(200), request: () => picture() },
+  { route: 'DELETE /api/admin/settings/payment-qr', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/settings/hero-images',
+    ...forAdmins(200),
+    request: () => picture({ altText: 'หอพัก' }),
+  },
+  {
+    route: 'PUT /api/admin/settings/hero-images/order',
+    ...forAdmins(200),
+    request: wholeList('/api/admin/settings/hero-images'),
+  },
+  {
+    route: 'PATCH /api/admin/settings/hero-images/:id',
+    ...forAdmins(200),
+    request: async (world) => ({
+      params: { id: (await heroImage(world)).id },
+      payload: { altText: 'ใหม่' },
+    }),
+  },
+  {
+    route: 'DELETE /api/admin/settings/hero-images/:id',
+    ...forAdmins(200),
+    request: async (world) => ({ params: { id: (await heroImage(world)).id } }),
+  },
+  {
+    route: 'POST /api/admin/settings/test-email',
+    ...forAdmins(200),
+    request: async ({ db }) => {
+      await db.update(settings).set({ adminNotifyEmail: 'owner@example.test' });
+      return {};
+    },
+  },
+
+  // Back office: room types and catalog
+  ...listRows('/api/admin/room-types', ({ db }) => createRoomType(db), {
+    added: { code: 'new-type', name: 'ห้องใหม่' },
+    change: { name: 'ห้องใหม่' },
+  }),
+  ...listRows('/api/admin/room-tags', ({ db }) => createRoomTag(db), {
+    added: { label: 'วิวดี' },
+    change: { label: 'วิวดี' },
+  }),
+  ...listRows('/api/admin/amenities', ({ db }) => createAmenity(db), {
+    added: { code: 'new-amenity', label: 'ไวไฟ', icon: 'Wifi' },
+    change: { label: 'ไวไฟ' },
+  }),
+  ...listRows(
+    '/api/admin/move-in-fees',
+    async ({ db }) =>
+      inserted(
+        await db.insert(moveInFees).values({ labelTh: 'ค่ากุญแจ', amountSatang: 100 }).returning(),
+      ),
+    { added: { label: 'ค่ากุญแจ', amountSatang: 100 }, change: { amountSatang: 200 } },
+  ),
+  ...listRows(
+    '/api/admin/nearby-places',
+    async ({ db }) =>
+      inserted(
+        await db.insert(nearbyPlaces).values({ nameTh: 'ตลาด', category: 'food' }).returning(),
+      ),
+    { added: { name: 'ตลาด', category: 'food' }, change: { distanceM: 100 } },
+  ),
+
+  // Back office: accounts
+  { route: 'GET /api/admin/users', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/users',
+    ...forAdmins(201),
+    request: () => ({
+      payload: { email: 'new-admin@example.test', fullName: 'ผู้ดูแล', password: NEW_PASSWORD },
+    }),
+  },
+  {
+    route: 'PATCH /api/admin/users/:id',
+    ...forAdmins(200),
+    request: async ({ db }) => ({
+      params: { id: (await createUser(db)).id },
+      payload: { isActive: false },
+    }),
+  },
+  {
+    route: 'POST /api/admin/users/:id/reset-password',
+    ...forAdmins(200),
+    request: async ({ db }) => ({ params: { id: (await createUser(db)).id } }),
+  },
+
+  // Back office: the bell
+  { route: 'GET /api/admin/notifications', ...forAdmins(200) },
+  { route: 'GET /api/admin/notifications/unread-count', ...forAdmins(200) },
+  { route: 'POST /api/admin/notifications/read-all', ...forAdmins(200) },
+  {
+    route: 'POST /api/admin/notifications/:id/read',
+    ...forAdmins(200),
+    request: async (world) => ({ params: { id: await notificationOf(world, world.owner.id) } }),
+  },
+  {
+    route: 'POST /api/admin/notifications/:id/read',
+    note: "another admin's",
+    access: 'ADMIN',
+    statuses: statuses(401, 401, 401, 403, 403, 404),
+    request: async (world) => ({
+      params: { id: await notificationOf(world, (await createUser(world.db)).id) },
+    }),
   },
 ];

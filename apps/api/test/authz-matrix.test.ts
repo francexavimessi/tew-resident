@@ -18,6 +18,7 @@ import {
 } from './authz-harness';
 import { MATRIX } from './authz-matrix';
 import { useTestDb } from './db';
+import { createMailCapture } from './mail-capture';
 
 const t = useTestDb();
 let uploads: string;
@@ -30,7 +31,7 @@ afterAll(() => rm(uploads, { recursive: true, force: true }));
 
 beforeEach(async () => {
   harness = {
-    api: createTestApi(t.db, { UPLOADS_DIR: uploads }),
+    api: createTestApi(t.db, { UPLOADS_DIR: uploads }, { mailer: createMailCapture().mailer }),
     db: t.db,
     storage: createLocalStorageDriver(uploads),
   };

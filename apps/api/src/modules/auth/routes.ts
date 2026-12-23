@@ -7,17 +7,13 @@ import {
   usePasswordTokenRequestSchema,
 } from '@tew-resident/shared/schemas/auth';
 import { dataEnvelope } from '@tew-resident/shared/schemas/public';
-import type {
-  FastifyPluginCallback,
-  FastifyReply,
-  FastifyRequest,
-  onSendHookHandler,
-} from 'fastify';
+import type { FastifyPluginCallback, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
 import type { Database } from '../../db/client';
 import { DomainError } from '../../http/errors';
+import { noStore } from '../../http/no-store';
 import { createAuthService } from './service';
 import {
   clearSessionCookie,
@@ -48,11 +44,6 @@ export interface AuthRoutesOptions {
   /** AUTH_HMAC_KEY */
   hmacKey: string;
 }
-
-const noStore: onSendHookHandler = (_request, reply, payload, done) => {
-  reply.header('cache-control', 'no-store');
-  done(null, payload);
-};
 
 /** What someone who must change their password first can still use (AC-33). */
 const PASSWORD_CHANGE_PENDING = { access: 'AUTH', allowPasswordChangePending: true } as const;

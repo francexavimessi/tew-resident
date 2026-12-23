@@ -56,6 +56,9 @@ function buildTestApp() {
     { ...PUBLIC, schema: { querystring: z.object({ floor: z.coerce.number().int().min(1) }) } },
     () => ({ data: 'ok' }),
   );
+  app.get('/items/:id', { ...PUBLIC, schema: { params: z.object({ id: z.uuid() }) } }, () => ({
+    data: 'ok',
+  }));
   app.get('/parse-in-handler', PUBLIC, () => {
     z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }).parse({ month: 'December' });
     return { data: 'unreachable' };
@@ -160,6 +163,14 @@ describe('error handler', () => {
     });
   });
 
+  it('answers a malformed id in the path like one that does not exist', async () => {
+    const { app } = buildTestApp();
+    const res = await app.inject({ method: 'GET', url: '/items/not-an-id' });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: expect.any(String) } });
+  });
+
   it('turns a ZodError thrown inside a handler into 400 VALIDATION', async () => {
     const { app } = buildTestApp();
     const res = await app.inject({ method: 'GET', url: '/parse-in-handler' });
@@ -261,6 +272,12 @@ describe('DomainError', () => {
     ['ACTIVE_VISIT_EXISTS', 409],
     ['SLOT_FULL', 409],
     ['EMAIL_IS_ADMIN', 409],
+    ['EMAIL_ALREADY_EXISTS', 409],
+    ['OWN_ACCOUNT', 409],
+    ['LAST_ADMIN', 409],
+    ['ACTIVE_TENANCY_EXISTS', 409],
+    ['DUPLICATE_CODE', 409],
+    ['LIST_CHANGED', 409],
     ['DUPLICATE_ROOM_NUMBER', 409],
     ['ROOM_IN_USE', 409],
     ['INVALID_TRANSITION', 409],

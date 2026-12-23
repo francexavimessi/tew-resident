@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import type { UserRole } from '@tew-resident/shared/schemas/auth';
 import { eq, sql } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import sharp from 'sharp';
@@ -11,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app';
 import { loadEnv } from '../src/config/env';
 import { settings } from '../src/db/schema';
-import type { ActorResolver, FileActor } from '../src/modules/files/access';
+import type { ActorResolver } from '../src/modules/files/access';
 import { filesRoutes } from '../src/modules/files/routes';
 import { createFilesService, type FilesService } from '../src/modules/files/service';
 import { createLocalStorageDriver } from '../src/storage/local-driver';
@@ -37,7 +38,7 @@ afterEach(async () => {
   await rm(parent, { recursive: true, force: true });
 });
 
-function buildTestApp(resolveActor?: ActorResolver) {
+function buildTestApp(resolveActors?: ActorResolver) {
   const env = loadEnv({
     DATABASE_URL: t.url,
     UPLOADS_DIR: root,
@@ -45,14 +46,14 @@ function buildTestApp(resolveActor?: ActorResolver) {
     LOG_LEVEL: 'silent',
   });
   const app = buildApp(env);
-  void app.register(filesRoutes, { files, resolveActor });
+  void app.register(filesRoutes, { files, resolveActors });
   return app;
 }
 
 const signedInAs =
-  (actor: FileActor): ActorResolver =>
+  (actor: { userId: string; role: UserRole }): ActorResolver =>
   () =>
-    Promise.resolve(actor);
+    Promise.resolve([{ kind: 'ACCOUNT', ...actor }]);
 
 const AVIF_ACCEPT = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';
 const WEBP_ACCEPT = 'image/webp,*/*';

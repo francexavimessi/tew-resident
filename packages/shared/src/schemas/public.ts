@@ -198,8 +198,15 @@ export const publicSiteSchema = z
     priceRange: z.object({ minRentSatang: satang, maxRentSatang: satang }).strict().nullable(),
     /** SITE_INDEXABLE: false until go-live (robots and noindex follow it). */
     indexable: z.boolean(),
-    /** Optional features; P2 adds requireDepositSlip and visitsEnabled. */
-    features: z.object({}).strict(),
+    /** What the admin has switched on. */
+    features: z
+      .object({
+        /** The booking form needs a deposit slip (AC-52). */
+        requireDepositSlip: z.boolean(),
+        /** Viewings can be booked at /visit (AC-54). */
+        visitsEnabled: z.boolean(),
+      })
+      .strict(),
     /** og:image of the site: the first hero image's og.jpg, else the placeholder's. */
     ogImage: ogImageSchema,
   })
@@ -237,11 +244,12 @@ export const PUBLIC_RESPONSE_SCHEMAS = {
  */
 export const PII_KEY_DENYLIST = /name|phone|email|contact|slip|user|tenant/i;
 
-/** Public keys that match the denylist: the dorm's own name and phone, and names of things. */
+/** Public keys that match the denylist: the dorm's own name and phone, names of things, a switch. */
 export const PUBLIC_KEY_ALLOWLIST: ReadonlySet<string> = new Set([
   'site:name',
   'site:phone',
   'site:nearbyPlaces.*.name',
+  'site:features.requireDepositSlip',
   'roomTypes:*.name',
   'rooms:floors.*.rooms.*.typeName',
   'room:typeName',
