@@ -13,8 +13,8 @@
  * the same database: same build, same data, no second seed.
  *
  * Emails go to a Mailpit of the e2e run (SMTP :3916, its API :3917): a container that
- * start-mailpit.ts runs and removes, or the one E2E_MAILPIT_URL names (CI). start-dispatcher.ts sends
- * them, in place of the worker (T24).
+ * start-mailpit.ts runs and removes, or the one E2E_MAILPIT_URL names (CI). The worker sends
+ * them (apps/api/dist/worker.js), and runs the background jobs on the e2e database and pictures.
  *
  * Set E2E_BASE_URL to test a stack that is already running (no servers are started then, and the
  * tests that change the database need E2E_DATABASE_URL to point at that stack's database).

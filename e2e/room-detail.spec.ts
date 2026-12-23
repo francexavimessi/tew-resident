@@ -221,9 +221,9 @@ test.describe('room page on a 360px phone', () => {
     if (!a || !b) throw new Error('the seed config needs two such rooms of one type');
     const sources = async (number: string) => {
       await page.goto(`/rooms/${number}`);
-      return gallery(page, number)
-        .getByRole('link')
-        .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+      const links = gallery(page, number).getByRole('link');
+      await expect(links.first()).toBeVisible();
+      return links.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     };
     const fromA = await sources(a.number);
     expect(fromA.length).toBeGreaterThan(0);

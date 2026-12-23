@@ -398,6 +398,8 @@ test('AC-54: the preview shows the very slots of /visit, and a day off has none'
     const name = weekday.replace(/^วัน/, '');
     await openTab(page, 'visits');
     const hours = main(page).getByRole('group', { name, exact: true });
+    // count() below does not wait for the page.
+    await expect(hours).toBeVisible();
     while ((await hours.getByRole('button', { name: /^ลบ/ }).count()) > 0) {
       await hours.getByRole('button', { name: /^ลบ/ }).first().click();
     }

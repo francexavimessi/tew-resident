@@ -54,7 +54,15 @@ export async function bookingRow(db: Queryable, id: string) {
   return row;
 }
 
-/** The actions recorded about a row, in no particular order when made in one transaction. */
+/**
+ * For audit rows: the order in which they were written. `created_at` is the start of the
+ * transaction, and the clock of the database can step back between two of them. Transactions get
+ * their id at their first write (`xmin`), and count their statements (`cmin`). A savepoint has an id
+ * of its own, later than the one of its transaction.
+ */
+export const asWritten = sql`${auditLogs}.xmin::text::bigint, ${auditLogs}.cmin::text::bigint`;
+
+/** The actions recorded about a row, oldest first. */
 export async function audits(db: Queryable, entityId: string) {
   return db
     .select({
@@ -65,7 +73,7 @@ export async function audits(db: Queryable, entityId: string) {
     })
     .from(auditLogs)
     .where(eq(auditLogs.entityId, entityId))
-    .orderBy(asc(auditLogs.createdAt));
+    .orderBy(asWritten);
 }
 
 /** The types of the events about a row, oldest first. */

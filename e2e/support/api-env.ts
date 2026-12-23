@@ -1,7 +1,7 @@
 /**
  * Environment of an e2e API process (production build). start-api.ts runs the main API with it;
  * playwright.config.ts runs a second, indexable API on the same database with it (see
- * INDEXABLE_BASE_URL in stack.ts), and start-dispatcher.ts sends the emails with it.
+ * INDEXABLE_BASE_URL in stack.ts), and the worker with it.
  */
 import { e2eDatabaseUrl } from './db.ts';
 import { BASE_URL, HOST, SMTP_URL, UPLOADS_DIR } from './stack.ts';

@@ -37,9 +37,13 @@ export interface DispatchSummary {
 export interface Dispatcher {
   /**
    * Sends everything that is due and returns once nothing is. Safe to run in several processes at
-   * once. `signal` stops it after the deliveries in progress. Throws only when the database fails.
+   * once. `signal` stops it after the deliveries in progress. `onProgress` is called after every few
+   * deliveries: a long queue takes minutes. Throws only when the database fails.
    */
-  runOnce(options?: { signal?: AbortSignal }): Promise<DispatchSummary>;
+  runOnce(options?: {
+    signal?: AbortSignal;
+    onProgress?: () => Promise<void>;
+  }): Promise<DispatchSummary>;
 }
 
 interface Claim {
@@ -230,7 +234,7 @@ export function createDispatcher({
   }
 
   return {
-    async runOnce({ signal } = {}) {
+    async runOnce({ signal, onProgress } = {}) {
       const summary: DispatchSummary = { events: 0, sent: 0, skipped: 0, retried: 0, failed: 0 };
       while (!signal?.aborted) {
         const events = await expandEvents();
@@ -245,6 +249,7 @@ export function createDispatcher({
         // Recording a result failed: the lease ends the attempt. Report it once all are done.
         const broken = outcomes.find((outcome) => outcome.status === 'rejected');
         if (broken) throw broken.reason;
+        await onProgress?.();
       }
       return summary;
     },

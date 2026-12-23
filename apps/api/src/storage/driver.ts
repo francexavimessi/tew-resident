@@ -17,8 +17,19 @@ export interface StorageDriver {
   read(key: string): Promise<Buffer | null>;
   /** Keys of every object under `prefix/`, sorted. */
   list(prefix: string): Promise<string[]>;
+  /**
+   * What is stored under `prefix/`, by the last `/` of the keys (all variants of an upload are one
+   * group), with the time of the last write. Counts writes that never finished too.
+   */
+  listGroups(prefix: string): Promise<StoredGroup[]>;
   /** Removes every object under `prefix/` (and `prefix` itself). Nothing there is not an error. */
   deletePrefix(prefix: string): Promise<void>;
+}
+
+export interface StoredGroup {
+  /** For `deletePrefix`. */
+  prefix: string;
+  modifiedAt: Date;
 }
 
 export interface StoredObject {

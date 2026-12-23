@@ -2,7 +2,6 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { asc } from 'drizzle-orm';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach } from 'vitest';
 
@@ -12,6 +11,7 @@ import { auditLogs } from '../src/db/schema';
 import { openSession } from '../src/modules/auth/session';
 import { createTestApi, type TestApi, testPasswordHash } from './auth-client';
 import type { TestDb } from './db';
+import { asWritten } from './domain';
 import { createAdmin, type User } from './factories';
 import { createMailCapture, type MailCapture } from './mail-capture';
 
@@ -138,7 +138,7 @@ export function useAdminApi(t: TestDb): AdminApi {
           data: auditLogs.data,
         })
         .from(auditLogs)
-        .orderBy(asc(auditLogs.createdAt)),
+        .orderBy(asWritten),
     async stored() {
       const entries = await readdir(current.uploads, { recursive: true, withFileTypes: true });
       const folders = entries

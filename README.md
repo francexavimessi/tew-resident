@@ -37,7 +37,7 @@ TypeScript อยู่ที่ 6.0.x เพราะ typescript-eslint 8 แ�
 ## โครงสร้าง
 
 ```
-apps/api                Fastify API (ต่อไปจะมี worker และ CLI ใน image เดียวกัน)
+apps/api                Fastify API, worker (งานเบื้องหลัง) และ CLI จาก build เดียวกัน
 apps/api/src/db         Drizzle schema, client, room lock, migrator และ view room_status_view
 apps/api/drizzle        SQL migration (0000_core, 0001_room_status_view, ...)
 apps/api/test           integration test กับ PostgreSQL จริง (harness, factories, invariants)
@@ -50,21 +50,21 @@ compose.yaml            stack บนเครื่อง: ตอนนี้ม
 
 รันจาก root ของ repo
 
-| คำสั่ง                    | ทำอะไร                                                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `pnpm install`          | ติดตั้ง dependency ตาม lockfile                                                                                            |
-| `pnpm dev`              | รัน API ที่ `http://localhost:4000` และเว็บที่ `http://localhost:3000` (เว็บส่ง `/api/*` และ `/media/*` ต่อไปที่ API เฉพาะตอน dev) |
-| `pnpm lint`             | ESLint + ตรวจ format ด้วย Prettier                                                                                       |
-| `pnpm format`           | จัด format ด้วย Prettier                                                                                                  |
-| `pnpm typecheck`        | `tsc --noEmit` ทุก package                                                                                               |
-| `pnpm test`             | Vitest ทุก project รวม integration test ของ API — ต้องเปิด DB ก่อน (`pnpm vitest run --project api` เพื่อรันแค่ project เดียว)   |
-| `pnpm test:unit`        | ทุก project ยกเว้น `api-integration` ไม่ต้องใช้ DB                                                                           |
-| `pnpm test:integration` | เฉพาะ `api-integration` (ต้องเปิด DB)                                                                                     |
-| `pnpm build`            | bundle API ไปที่ `apps/api/dist/` และ build เว็บแบบ standalone                                                             |
-| `pnpm db:up`            | `docker compose up -d --wait db` — เปิด PostgreSQL 17 ที่ `127.0.0.1:5432` แล้วรอจน healthy                                 |
-| `pnpm db:migrate`       | apply migration ที่ยังไม่ได้รันไปที่ `DATABASE_URL` (รันซ้ำได้ ถ้าไม่มีอะไรใหม่จะไม่เปลี่ยนอะไร)                                          |
-| `pnpm admin:create`     | สร้างบัญชี ADMIN ใน `DATABASE_URL` โดยถามอีเมล ชื่อ และรหัสผ่าน (ดู "บัญชีและการ login")                                           |
-| `pnpm db:generate`      | สร้างไฟล์ migration จากการแก้ schema ใน `apps/api/src/db/schema/`                                                          |
+| คำสั่ง                    | ทำอะไร                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm install`          | ติดตั้ง dependency ตาม lockfile                                                                                                                                 |
+| `pnpm dev`              | รัน API ที่ `http://localhost:4000`, worker (อีเมล แจ้งเตือน และงานเบื้องหลัง) และเว็บที่ `http://localhost:3000` (เว็บส่ง `/api/*` และ `/media/*` ต่อไปที่ API เฉพาะตอน dev) |
+| `pnpm lint`             | ESLint + ตรวจ format ด้วย Prettier                                                                                                                            |
+| `pnpm format`           | จัด format ด้วย Prettier                                                                                                                                       |
+| `pnpm typecheck`        | `tsc --noEmit` ทุก package                                                                                                                                    |
+| `pnpm test`             | Vitest ทุก project รวม integration test ของ API — ต้องเปิด DB ก่อน (`pnpm vitest run --project api` เพื่อรันแค่ project เดียว)                                        |
+| `pnpm test:unit`        | ทุก project ยกเว้น `api-integration` ไม่ต้องใช้ DB                                                                                                                |
+| `pnpm test:integration` | เฉพาะ `api-integration` (ต้องเปิด DB)                                                                                                                          |
+| `pnpm build`            | bundle API, worker และ CLI ไปที่ `apps/api/dist/` และ build เว็บแบบ standalone                                                                                  |
+| `pnpm db:up`            | `docker compose up -d --wait db` — เปิด PostgreSQL 17 ที่ `127.0.0.1:5432` แล้วรอจน healthy                                                                      |
+| `pnpm db:migrate`       | apply migration ที่ยังไม่ได้รันไปที่ `DATABASE_URL` (รันซ้ำได้ ถ้าไม่มีอะไรใหม่จะไม่เปลี่ยนอะไร)                                                                               |
+| `pnpm admin:create`     | สร้างบัญชี ADMIN ใน `DATABASE_URL` โดยถามอีเมล ชื่อ และรหัสผ่าน (ดู "บัญชีและการ login")                                                                                |
+| `pnpm db:generate`      | สร้างไฟล์ migration จากการแก้ schema ใน `apps/api/src/db/schema/`                                                                                               |
 
 ทุก task ต้องผ่าน `pnpm lint && pnpm typecheck && pnpm test && pnpm build` โดยเปิด DB ไว้ (`docker compose up -d --wait db`)
 
@@ -74,8 +74,8 @@ compose.yaml            stack บนเครื่อง: ตอนนี้ม
 cp .env.example .env
 ```
 
-`.env.example` มีแต่ค่าตัวอย่าง ห้ามใส่ค่าจริงลงใน repo `pnpm dev` โหลด `.env` ที่ root ให้ API
-API ตรวจ env ด้วย zod ตอนเริ่ม ถ้าขาดหรือผิด process จะหยุดและบอกชื่อตัวแปร (ไม่พิมพ์ค่า)
+`.env.example` มีแต่ค่าตัวอย่าง ห้ามใส่ค่าจริงลงใน repo `pnpm dev` โหลด `.env` ที่ root ให้ API และ worker
+API และ worker ตรวจ env ด้วย zod ตอนเริ่ม ถ้าขาดหรือผิด process จะหยุดและบอกชื่อตัวแปร (ไม่พิมพ์ค่า)
 
 ## Log ของ API
 
@@ -105,10 +105,10 @@ pnpm admin:create   # ใช้ DATABASE_URL จาก .env
 
 ## อีเมลและการแจ้งเตือน
 
-ทุก action บันทึก event (มีแค่ id) ลง `outbox_events` ใน transaction เดียวกัน แล้ว dispatcher ส่งแจ้งเตือนในระบบและอีเมลทีหลัง อีเมลที่ล้มจึงไม่ทำให้ action ล้ม (`apps/api/src/modules/notifications/`)
+ทุก action บันทึก event (มีแค่ id) ลง `outbox_events` ใน transaction เดียวกัน แล้ว worker ส่งแจ้งเตือนในระบบและอีเมลทีหลัง อีเมลที่ล้มจึงไม่ทำให้ action ล้ม (`apps/api/src/modules/notifications/`)
 
-- `pnpm dev` ส่งการแจ้งเตือนจาก process ของ API เอง ส่วน `NODE_ENV=production` และ `test` API ไม่ส่ง (worker จะเป็นตัวส่งใน T24)
-- ถ้าไม่ตั้ง `SMTP_URL` API ยังเริ่มได้ แต่เตือนใน log และไม่ส่งอีเมล: `notification_deliveries` เป็น `SKIPPED` ส่วนแจ้งเตือนในระบบยังทำงาน (production ไม่เริ่มถ้าไม่มี `SMTP_URL`, `MAIL_FROM`, `AUTH_HMAC_KEY`, `PUBLIC_SITE_URL` และ `TURNSTILE_SECRET_KEY`)
+- API ไม่ส่งเอง (ยกเว้นปุ่มทดสอบส่งอีเมลใน Settings) ถ้าไม่มี worker จะไม่มีอีเมลหรือแจ้งเตือนออกไป แต่ event ยังอยู่และถูกส่งเมื่อ worker กลับมา `pnpm dev` รัน worker ให้แล้ว
+- ถ้าไม่ตั้ง `SMTP_URL` API และ worker ยังเริ่มได้ แต่ worker เตือนใน log และไม่ส่งอีเมล: `notification_deliveries` เป็น `SKIPPED` ส่วนแจ้งเตือนในระบบยังทำงาน (production ไม่เริ่มถ้าไม่มี `SMTP_URL`, `MAIL_FROM`, `AUTH_HMAC_KEY`, `PUBLIC_SITE_URL` และ `TURNSTILE_SECRET_KEY`)
 - ส่งไม่สำเร็จจะลองใหม่หลัง 1, 5, 15 นาที, 1 และ 6 ชั่วโมง แล้วเป็น `FAILED` พร้อม log ระดับ warn
 - ถ้า process ตายหลังส่งแต่ก่อนบันทึกผล อีเมลฉบับนั้นอาจถูกส่งซ้ำ (at least once) อีเมลยืนยันที่ส่งซ้ำมีรหัสใหม่เสมอ และใช้ได้เฉพาะรหัสล่าสุด
 - รหัสและลิงก์ที่มี token อยู่ในอีเมลเท่านั้น ไม่มีใน DB (เก็บแค่ hash) และไม่มีใน log
@@ -127,6 +127,33 @@ docker run -d --name tew-resident-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:80
 SMTP_URL=smtp://127.0.0.1:1025
 MAIL_FROM=Tew Resident <no-reply@tew-resident.example>
 ```
+
+## Worker
+
+`apps/api/src/worker.ts` (จาก build: `node dist/worker.js` ใน `apps/api` ด้วย env ชุดเดียวกับ API) รันงานเบื้องหลังทั้งหมดใน `apps/api/src/jobs/` รันพร้อมกันหลายตัวได้ แต่ละงานมี advisory lock จึงไม่ทำซ้ำ
+
+| งาน (`jobs run <ชื่อ>`) | เมื่อไร                    | ทำอะไร                                                                                                                                                                              |
+| --------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hold-sweep`          | ทุก 60 วินาที               | การจอง PENDING ที่หมดเวลา hold → EXPIRED และแจ้งผู้จอง                                                                                                                                   |
+| `dispatch`            | ทันทีที่มี event และทุก 5 วินาที | ส่งแจ้งเตือนในระบบและอีเมล                                                                                                                                                              |
+| `verification-sweep`  | ทุก 15 นาที                | ลบคำขอที่ไม่ยืนยันอีเมลเกิน 24 ชั่วโมงและลิงก์ล่าสุดหมดอายุแล้ว พร้อมสลิป                                                                                                                            |
+| `invariants`          | 03:00 (เวลาไทย)          | ตรวจว่าข้อมูลไม่ขัดกันเอง ถ้าพบจะ log ระดับ error พร้อมจำนวนและ id                                                                                                                           |
+| `housekeeping`        | 04:00 (เวลาไทย)          | ลบ session และลิงก์ที่หมดอายุ, `rate_events` เกิน 30 วัน, คำขอที่ยืนยันแล้วเกิน 30 วัน, แจ้งเตือนที่อ่านแล้วเกิน 180 วัน, event ที่ส่งครบเกิน 180 วัน (พร้อมแจ้งเตือนของ event นั้น) และไฟล์ที่ไม่มีใครอ้างถึงเกิน 24 ชั่วโมง |
+
+- งานรายวันที่พลาดไปเพราะ worker ไม่ได้รัน จะรันหนึ่งครั้งทันทีที่ worker เริ่ม ถ้างานล้มจะลองใหม่ทุก 15 นาที
+- สั่งรันทันที 1 รอบ: `pnpm --filter @tew-resident/api cli jobs run <ชื่อ>` หรือจาก build `node dist/cli.js jobs run <ชื่อ>` — exit 0 สำเร็จ, 1 ไม่สำเร็จหรือ `invariants` พบข้อมูลที่ขัดกัน, 2 ไม่มีงานชื่อนี้
+- `GET /api/health` มี `jobs`: `ok` เมื่อ `hold-sweep` และ `dispatch` สำเร็จภายใน 5 นาทีที่ผ่านมา, `starting` ช่วง 5 นาทีแรกที่ยังไม่เคยสำเร็จ, `stale` (503) เมื่อ worker หยุดหรืองานล้มต่อเนื่อง
+- เมื่อได้ SIGTERM worker รอให้ขั้นที่ทำอยู่จบไม่เกิน 40 วินาที
+
+### โฟลเดอร์รูปกับฐานข้อมูลต้องเป็นคู่กัน
+
+`housekeeping` ลบไฟล์ใน `UPLOADS_DIR` ที่ไม่มีแถวใน `files` ด้วย เพื่อไม่ให้รูปหายเมื่อ `DATABASE_URL` ชี้ไปฐานข้อมูลอื่น งานนี้จะไม่ลบไฟล์กลุ่มนี้เลย และ log `uploads without a row were kept` พร้อม `reason` เมื่อ
+
+- `another-database` — มีฐานข้อมูลอื่นเคยใช้โฟลเดอร์นี้ (แต่ละฐานข้อมูลทิ้งไฟล์ไว้ใน `databases/` ของโฟลเดอร์ ฐานข้อมูลที่ restore จาก backup นับเป็นฐานข้อมูลอื่น)
+- `older-than-database` — มีไฟล์ที่เก่ากว่าฐานข้อมูล
+- `too-many` — ไฟล์ที่ไม่มีแถวมีมากเกินไป (เกิน 10% ของทั้งหมด และเกิน 5 ไฟล์หรือเกินจำนวนที่มีแถว)
+
+ถ้าเริ่มฐานข้อมูลใหม่ ให้ใช้โฟลเดอร์ใหม่ด้วย ถ้าแน่ใจว่าโฟลเดอร์เป็นของฐานข้อมูลปัจจุบันเท่านั้น (เช่นหลัง restore) ให้ลบโฟลเดอร์ `databases/` ใน `UPLOADS_DIR`
 
 ## ยืนยันอีเมลของผู้จองและกันบอท
 

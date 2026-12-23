@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
-import { rooms, users } from '../../src/db/schema';
+import { emailVerifications, rooms, users } from '../../src/db/schema';
 import { useTestDb } from '../db';
 import { createAdmin, createBooking, createRoom, createTenancy, createVisit } from '../factories';
 import { assertInvariants, findInvariantViolations } from '../invariants';
@@ -77,5 +77,23 @@ describe('invariants', () => {
     const error = await assertInvariants(t.db).catch((caught: unknown) => caught);
     expect(String(error)).not.toContain(booking.contactEmail);
     expect(String(error)).not.toContain(booking.contactPhone);
+  });
+
+  it('report a request that was not confirmed and not deleted after 25 hours', async () => {
+    const request = { purpose: 'LOOKUP' as const, email: 'a@example.test', ipHmac: 'a'.repeat(64) };
+    const ago = (hours: number) => sql`now() - make_interval(hours => ${hours})`;
+    await t.db.insert(emailVerifications).values([
+      { ...request, createdAt: ago(24) },
+      { ...request, createdAt: ago(40), linkExpiresAt: ago(0) },
+      { ...request, createdAt: ago(40), consumedAt: ago(30) },
+    ]);
+    expect(await findInvariantViolations(t.db)).toEqual([]);
+    const [kept] = await t.db
+      .insert(emailVerifications)
+      .values({ ...request, createdAt: ago(26), linkExpiresAt: ago(2) })
+      .returning();
+    expect(await findInvariantViolations(t.db)).toEqual([
+      expect.objectContaining({ invariant: 'unconfirmed_request_kept', ids: [kept?.id] }),
+    ]);
   });
 });

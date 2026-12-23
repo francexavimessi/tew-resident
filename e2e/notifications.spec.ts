@@ -36,6 +36,14 @@ test.afterEach(async () => {
 });
 test.afterAll(() => admin.dispose());
 
+test('AC-28: the health check sees the worker', async ({ request }) => {
+  const health = async () => {
+    const res = await request.get('/api/health');
+    return [res.status(), ((await res.json()) as { jobs?: string }).jobs];
+  };
+  await expect.poll(health).toEqual([200, 'ok']);
+});
+
 const bellOf = (page: Page) =>
   page.getByRole('banner').getByRole('button', { name: /^การแจ้งเตือน/ });
 

@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter @tew-resident/api --filter @tew-resident/web dev",
+    "dev": "pnpm --parallel --filter @tew-resident/api --filter @tew-resident/web run \"/^dev(:worker)?$/\"",
     "lint": "eslint --max-warnings=0 . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",

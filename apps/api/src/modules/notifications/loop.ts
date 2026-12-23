@@ -16,8 +16,10 @@ export interface OutboxLoopOptions {
   log: Pick<Logger, 'warn'>;
   /** Retries and missed NOTIFYs wait at most this long. */
   pollMs?: number;
-  /** After every run, at least once per `pollMs`: where the worker writes its heartbeat (T24). */
+  /** After every run, and at least once per `pollMs` while there is nothing to send. */
   onCycle?: (cycle: OutboxCycle) => void | Promise<void>;
+  /** During a run, after every few deliveries. */
+  onProgress?: () => Promise<void>;
 }
 
 export interface OutboxLoop {
@@ -37,6 +39,7 @@ export function createOutboxLoop({
   log,
   pollMs = OUTBOX_POLL_MS,
   onCycle,
+  onProgress,
 }: OutboxLoopOptions): OutboxLoop {
   const stopping = new AbortController();
   let listener: pg.Client | undefined;
@@ -80,7 +83,7 @@ export function createOutboxLoop({
       await listen().catch((error: unknown) =>
         log.warn({ err: error }, 'cannot listen for new notifications; polling instead'),
       );
-      const summary = await dispatcher.runOnce({ signal: stopping.signal });
+      const summary = await dispatcher.runOnce({ signal: stopping.signal, onProgress });
       await onCycle?.({ ok: true, summary });
     } catch (error) {
       log.warn({ err: error }, 'sending notifications failed; trying again soon');

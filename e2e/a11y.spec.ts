@@ -632,8 +632,8 @@ test.describe('the settings and accounts of the back office', () => {
 
       // Nothing is saved here.
       const tabs = main.getByRole('navigation', { name: 'หมวดการตั้งค่า' }).getByRole('link');
-      const count = await tabs.count();
-      expect(count).toBe(10);
+      const count = 10;
+      await expect(tabs).toHaveCount(count);
       for (let index = 0; index < count; index += 1) {
         await tabs.nth(index).click();
         await expect(tabs.nth(index)).toHaveAttribute('aria-current', 'page');

@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import path from 'node:path';
 
 import {
   assertStorageKey,
   InvalidStorageKeyError,
   type StorageDriver,
+  type StoredGroup,
   type StoredObject,
 } from './driver';
 
@@ -62,6 +73,19 @@ export function createLocalStorageDriver(root: string): StorageDriver {
     }
   }
 
+  /** Every file under `prefix/`, temporary ones too. */
+  async function filesUnder(prefix: string) {
+    try {
+      const entries = await readdir(pathOf(prefix), { recursive: true, withFileTypes: true });
+      return entries.filter((entry) => entry.isFile());
+    } catch (error) {
+      if (isMissing(error)) return [];
+      throw error;
+    }
+  }
+
+  const keyOf = (full: string) => path.relative(base, full).split(path.sep).join('/');
+
   return {
     async put(key, data) {
       const full = pathOf(key);
@@ -106,19 +130,29 @@ export function createLocalStorageDriver(root: string): StorageDriver {
     },
 
     async list(prefix) {
-      const dir = pathOf(prefix);
-      let entries;
-      try {
-        entries = await readdir(dir, { recursive: true, withFileTypes: true });
-      } catch (error) {
-        if (isMissing(error)) return [];
-        throw error;
-      }
-      return entries
-        .filter((entry) => entry.isFile() && !entry.name.startsWith(TEMP_PREFIX))
-        .map((entry) => path.relative(base, path.join(entry.parentPath, entry.name)))
-        .map((relative) => relative.split(path.sep).join('/'))
+      return (await filesUnder(prefix))
+        .filter((entry) => !entry.name.startsWith(TEMP_PREFIX))
+        .map((entry) => keyOf(path.join(entry.parentPath, entry.name)))
         .sort();
+    },
+
+    async listGroups(prefix) {
+      const newest = new Map<string, Date>();
+      for (const entry of await filesUnder(prefix)) {
+        let modifiedAt: Date;
+        try {
+          ({ mtime: modifiedAt } = await stat(path.join(entry.parentPath, entry.name)));
+        } catch (error) {
+          if (isMissing(error)) continue; // deleted or renamed since it was listed
+          throw error;
+        }
+        const group = keyOf(entry.parentPath);
+        const known = newest.get(group);
+        if (!known || known < modifiedAt) newest.set(group, modifiedAt);
+      }
+      return [...newest]
+        .map(([group, modifiedAt]): StoredGroup => ({ prefix: group, modifiedAt }))
+        .sort((a, b) => (a.prefix < b.prefix ? -1 : 1));
     },
 
     async deletePrefix(prefix) {

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -32,6 +32,26 @@ async function allFiles(dir: string): Promise<string[]> {
 }
 
 describe('local storage driver', () => {
+  it('lists groups with the time of their last write, unfinished writes included', async () => {
+    const [first, second] = ['room_photo/ab/id-1', 'room_photo/cd/id-2'];
+    for (const name of ['w480.webp', 'w960.webp'])
+      await storage.put(`${first}/${name}`, Buffer.from('x'));
+    await storage.put(`${second}/w480.webp`, Buffer.from('x'));
+    await storage.put('dorm_image/ef/id-3/w480.webp', Buffer.from('x'));
+    const [old, newer, newest] = ['2027-01-01', '2027-01-02', '2027-01-03'].map((d) => new Date(d));
+    await utimes(path.join(root, first, 'w480.webp'), newer!, newer!);
+    await utimes(path.join(root, first, 'w960.webp'), old!, old!);
+    await utimes(path.join(root, second, 'w480.webp'), old!, old!);
+    await writeFile(path.join(root, second, '.tmp-1'), 'x');
+    await utimes(path.join(root, second, '.tmp-1'), newest!, newest!);
+
+    expect(await storage.listGroups('room_photo')).toEqual([
+      { prefix: first, modifiedAt: newer },
+      { prefix: second, modifiedAt: newest },
+    ]);
+    expect(await storage.listGroups('payment_slip')).toEqual([]);
+  });
+
   it('writes, opens and reads an object', async () => {
     await storage.put('room_photo/ab/id-1/w480.webp', Buffer.from('hello'));
 

@@ -22,6 +22,7 @@ import { useTestDb } from './db';
 import {
   createAdmin,
   createBooking,
+  createOutboxEvent,
   createRoom,
   createUser,
   createVisit,
@@ -294,6 +295,29 @@ describe('failing email (AC-47, R11)', () => {
     });
     expect(await verification(id)).toMatchObject({ codeHmac: null, sendsCount: 0 });
   });
+});
+
+it('reports progress during a long queue, before all is sent', async () => {
+  for (let n = 0; n < 12; n += 1) await createOutboxEvent(t.db);
+  const sentAt: number[] = [];
+  const channel = {
+    name: 'in-app',
+    audience: 'ADMIN' as const,
+    deliver: () => Promise.resolve({ status: 'SENT' as const }),
+  };
+  const dispatcher = createDispatcher({
+    db: t.db,
+    channels: [channel],
+    log: createLogger({ level: 'silent' }),
+  });
+  await dispatcher.runOnce({
+    onProgress: async () => {
+      sentAt.push(
+        await t.db.$count(notificationDeliveries, eq(notificationDeliveries.status, 'SENT')),
+      );
+    },
+  });
+  expect(sentAt).toEqual([5, 10, 12]);
 });
 
 describe('several dispatchers', () => {

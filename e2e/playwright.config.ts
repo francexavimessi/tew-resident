@@ -83,13 +83,16 @@ export default defineConfig({
           stderr: 'pipe',
         },
         {
-          // Until the worker does it (T24): the production API sends nothing itself.
-          name: 'dispatcher',
-          command: 'apps/api/node_modules/.bin/tsx e2e/support/start-dispatcher.ts',
-          cwd: REPO_ROOT,
-          wait: { stdout: /e2e dispatcher is running/ },
+          // Sends the emails and runs the background jobs: the API does neither itself.
+          name: 'worker',
+          command: 'node dist/worker.js',
+          cwd: `${REPO_ROOT}/apps/api`,
+          // Its log says when it is ready, on the level info.
+          env: { ...apiEnvironment({ siteIndexable: false }), LOG_LEVEL: 'info' },
+          wait: { stdout: /worker started/ },
           timeout: 30_000,
-          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
+          stderr: 'pipe',
         },
         {
           name: 'web',

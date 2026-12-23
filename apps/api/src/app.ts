@@ -37,6 +37,7 @@ import { resolveSessions } from './modules/files/access';
 import { filesRoutes } from './modules/files/routes';
 import { createFilesService } from './modules/files/service';
 import { floorsRoutes } from './modules/floors/routes';
+import { readJobsStatus } from './modules/health/jobs-status';
 import { healthRoutes, type HealthRoutesOptions } from './modules/health/routes';
 import { notificationsRoutes } from './modules/notifications/routes';
 import { publicRoutes } from './modules/public/routes';
@@ -92,8 +93,8 @@ export interface BuildAppOptions {
    * real one of each.
    */
   verificationHandlers?: VerificationHandlers;
-  /** Test hooks for /api/health: a different ping or time limit. */
-  health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'>;
+  /** Test hooks for /api/health: a different ping, time limit or time since the start. */
+  health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'> & { uptimeMs?: () => number };
 }
 
 /**
@@ -149,9 +150,12 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
   void app.register(multipart, MULTIPART_OPTIONS);
 
   const { db, mailer = null } = options;
+  const startedAt = performance.now();
+  const uptimeMs = options.health?.uptimeMs ?? (() => performance.now() - startedAt);
   void app.register(healthRoutes, {
     version: env.APP_VERSION,
     ping: options.health?.ping ?? (db ? () => db.execute(sql`SELECT 1`) : undefined),
+    jobs: db ? () => readJobsStatus(db, uptimeMs()) : undefined,
     timeoutMs: options.health?.timeoutMs,
   });
 

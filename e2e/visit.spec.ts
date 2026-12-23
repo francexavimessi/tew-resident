@@ -186,9 +186,12 @@ test('offers no slot that has passed, and no day that is closed (AC-54)', async 
   await withSchedule(admin, changes, async () => {
     const [room] = await numbersOf(request, 1);
     await page.goto(`/visit?room=${room}`);
-    const starts = await page
-      .locator('input[name="slotStartsAt"]')
-      .evaluateAll((radios) => radios.map((radio) => (radio as HTMLInputElement).value));
+    const radios = page.locator('input[name="slotStartsAt"]');
+    // evaluateAll() does not wait for the page.
+    await expect(radios.first()).toBeAttached();
+    const starts = await radios.evaluateAll((radios) =>
+      radios.map((radio) => (radio as HTMLInputElement).value),
+    );
     expect(starts.length).toBeGreaterThan(0);
     for (const start of starts) expect(Date.parse(start)).toBeGreaterThan(Date.now() - 5_000);
     const chip = (date: string) => page.locator(`input[name="visitDay"][value="${date}"]`);
