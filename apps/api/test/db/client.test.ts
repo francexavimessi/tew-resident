@@ -115,13 +115,14 @@ describe('connections after a transaction', () => {
   );
 
   it('never carry an abandoned transaction into the next request', async () => {
-    const connection = createDb(t.url, { max: 1, timeouts: { queryMs: 200 } });
+    const connection = createDb(t.url, { max: 1, timeouts: { queryMs: 500 } });
+    // Set up without the short limit: only the abandoned transaction should run into it.
+    await t.pool.query('CREATE TABLE leftovers (source text)');
     try {
-      await connection.pool.query('CREATE TABLE leftovers (source text)');
       await expect(
         connection.db.transaction(async (tx) => {
           await tx.execute(sql`INSERT INTO leftovers VALUES ('abandoned')`);
-          await tx.execute(sql`SELECT pg_sleep(0.6)`); // the client gives up, then its rollback too
+          await tx.execute(sql`SELECT pg_sleep(1.5)`); // the client gives up, then its rollback too
         }),
       ).rejects.toThrow();
       await connection.pool.query("INSERT INTO leftovers VALUES ('next request')");
