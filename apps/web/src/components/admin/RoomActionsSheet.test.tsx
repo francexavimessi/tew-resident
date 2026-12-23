@@ -4,28 +4,38 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api/error';
-import { makeAdminRoom, makeCatalog, makeRoomRecord, uuid } from '@/test/admin-fixtures';
+import {
+  makeAdminRoom,
+  makeCatalog,
+  makePhoto,
+  makeRoomRecord,
+  makeRoomType,
+  uuid,
+} from '@/test/admin-fixtures';
 
 import { AdminDialog } from './AdminDialog';
 import { RoomActionsSheet } from './RoomActionsSheet';
 
 const { apiRequest } = vi.hoisted(() => ({ apiRequest: vi.fn() }));
 vi.mock('@/lib/api/client', () => ({ apiRequest }));
+vi.mock('@/lib/api/upload', () => ({ uploadRequest: vi.fn() }));
 
 const onDone = vi.fn();
 const onRemove = vi.fn();
 const onStale = vi.fn();
-function open(room: Partial<AdminRoomCard> = {}) {
+const onNotice = vi.fn();
+function open(room: Partial<AdminRoomCard> = {}, catalog = makeCatalog()) {
   render(
     <AdminDialog isOpen onClose={() => undefined}>
       <RoomActionsSheet
         room={makeAdminRoom(room)}
         floorLabel="ชั้น 3"
         floors={[{ id: uuid(3), number: 3, label: 'ชั้น 3' }]}
-        catalog={makeCatalog()}
+        catalog={catalog}
         onDone={onDone}
         onRemove={onRemove}
         onStale={onStale}
+        onNotice={onNotice}
       />
     </AdminDialog>,
   );
@@ -121,5 +131,50 @@ describe('RoomActionsSheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'ลบห้องนี้' }));
     expect(onRemove).toHaveBeenCalled();
     await waitFor(() => expect(apiRequest).not.toHaveBeenCalled());
+  });
+
+  describe('the photos', () => {
+    const withTypePhotos = (count: number) =>
+      makeCatalog({
+        roomTypes: [
+          makeRoomType({ photos: Array.from({ length: count }, (_, n) => makePhoto(n + 1)) }),
+        ],
+      });
+    const openPhotos = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'รูปของห้อง' }));
+      return screen.findByRole('dialog', { name: 'รูปของห้อง 301' });
+    };
+
+    it('of a room without any: a badge says that those of the type are used', async () => {
+      open({}, withTypePhotos(2));
+      const dialog = await openPhotos();
+      expect(dialog).toHaveTextContent('ใช้รูปของประเภทห้อง');
+      expect(dialog).toHaveTextContent(/เว็บแสดงรูปของประเภท แอร์ 2 รูป/);
+      expect(dialog).toHaveFocus();
+    });
+
+    it('does not say so when the type has none either', async () => {
+      open({}, withTypePhotos(0));
+      const dialog = await openPhotos();
+      expect(dialog).not.toHaveTextContent('ใช้รูปของประเภทห้อง');
+      expect(dialog).toHaveTextContent(/ภาพสำรอง/);
+    });
+
+    it('of a room with its own: those come first, and those of the type after them', async () => {
+      apiRequest.mockResolvedValue(makeRoomRecord({ photos: [makePhoto(1)] }));
+      open({}, withTypePhotos(2));
+      const dialog = await openPhotos();
+      expect(dialog).not.toHaveTextContent('ใช้รูปของประเภทห้อง');
+      expect(dialog).toHaveTextContent(/รูปของห้องนี้ก่อน แล้วต่อด้วยรูปของประเภท แอร์ 2 รูป/);
+      expect(dialog).toHaveTextContent(/รูปปก.*ของห้องนี้/);
+    });
+
+    it('cannot be opened for a room that is gone', async () => {
+      apiRequest.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'x'));
+      open();
+      await userEvent.click(screen.getByRole('button', { name: 'รูปของห้อง' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/ถูกลบไปแล้ว/);
+      expect(onStale).toHaveBeenCalled();
+    });
   });
 });

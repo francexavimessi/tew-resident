@@ -26,13 +26,13 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({ isOpen, onClose, ...content }: ConfirmDialogProps) {
   return (
     <AdminDialog isOpen={isOpen} onClose={onClose}>
-      <ConfirmContent {...content} onClose={onClose} />
+      <ConfirmStep {...content} onClose={onClose} />
     </AdminDialog>
   );
 }
 
-/** A component of its own: it starts anew every time the dialog opens. */
-function ConfirmContent({
+/** The same question as one step of an AdminDialog that is open already. */
+export function ConfirmStep({
   title,
   children,
   confirmLabel,

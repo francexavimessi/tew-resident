@@ -271,9 +271,53 @@ test.describe('the back office', () => {
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
       }
+      await main.getByRole('button', { name: /^ห้อง / }).first().click();
+      await dialog.getByRole('button', { name: 'รูปของห้อง' }).click();
+      await expect(dialog.getByRole('heading', { name: /^รูปของห้อง/ })).toBeVisible();
+      await expect(dialog.getByLabel('เพิ่มรูป', { exact: true })).toBeAttached();
+      await check(page);
+      await page.keyboard.press('Escape');
+
       await main.getByRole('button', { name: 'เลือกหลายห้อง' }).click();
       await main.getByRole('checkbox').first().check();
       await check(page);
+
+      await page.goto('/admin/rooms/types');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await check(page);
+      await main.getByRole('button', { name: 'เพิ่มประเภทห้อง' }).click();
+      await dialog.getByRole('button', { name: 'บันทึก' }).click();
+      await expect(dialog.getByRole('textbox', { name: /^ชื่อประเภท/ })).toBeFocused();
+      await check(page);
+      await page.keyboard.press('Escape');
+      // One with photos: the seed has types without.
+      const manage = main
+        .getByRole('listitem')
+        .filter({ hasText: /\d รูป/ })
+        .first()
+        .getByRole('button', { name: /^จัดการ/ });
+      for (const step of [null, 'แก้ไขข้อมูล', 'แปลนห้อง', 'เลิกใช้ประเภทนี้', 'รูปของประเภทนี้']) {
+        await manage.click();
+        if (step) await dialog.getByRole('button', { name: step }).click();
+        await check(page);
+        if (step === 'รูปของประเภทนี้') {
+          // The steps of one, and a file that is refused.
+          await dialog.getByLabel('เพิ่มรูป', { exact: true }).setInputFiles({
+            name: 'a.pdf',
+            mimeType: 'application/pdf',
+            buffer: Buffer.from('%PDF-1.7 no'),
+          });
+          await expect(dialog.getByRole('button', { name: 'เอาออก a.pdf' })).toBeVisible();
+          await check(page);
+          for (const action of [/^แก้ไข รูปที่ 1/, /^ลบ รูปที่ 1/]) {
+            await dialog.getByRole('button', { name: action }).click();
+            await check(page);
+            await dialog.getByRole('button', { name: /^(กลับโดยไม่บันทึก|ยกเลิก)$/ }).click();
+          }
+        }
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+      }
     });
   }
 });

@@ -39,10 +39,8 @@ export const typeOptions = ({ roomTypes }: RoomCatalog, chosen: readonly string[
     roomTypes.map(({ name, ...type }) => ({ ...type, label: name })),
     chosen,
   );
-export const tagOptions = ({ tags }: RoomCatalog, chosen: readonly string[]): Option[] =>
+export const tagOptions = (tags: RoomCatalog['tags'], chosen: readonly string[]): Option[] =>
   optionsOf(tags, chosen);
-export const amenityOptions = ({ amenities }: RoomCatalog): Option[] =>
-  amenities.map(({ id, label }) => ({ value: id, label }));
 
 /** The rooms of the plan with one of these numbers, in any letter case (AC-18). */
 export function roomsNumbered({ floors }: AdminFloorPlan, numbers: readonly string[]) {

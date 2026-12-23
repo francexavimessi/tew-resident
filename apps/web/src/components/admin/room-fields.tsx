@@ -5,9 +5,11 @@ import { MAX_ROOM_PRICE_SATANG, newRoomSchema } from '@tew-resident/shared/schem
 import { z } from 'zod';
 
 import type { FieldErrors } from '@/components/forms/use-api-form';
-import { CheckboxGroup, SelectField, TextField } from '@/components/ui/field';
+import { SelectField, TextField } from '@/components/ui/field';
 
-import { amenityOptions, type RoomCatalog, tagOptions, typeOptions } from './room-catalog';
+import { AmenityPicker } from './AmenityPicker';
+import { type RoomCatalog, typeOptions } from './room-catalog';
+import { TagPicker } from './TagPicker';
 
 /** The fields that one new room and many new rooms have in common, typed by a person. */
 
@@ -70,8 +72,6 @@ export function SharedRoomFields({
   /** Of the room that is edited. */
   values?: SharedRoomValues | undefined;
 }) {
-  const tags = tagOptions(catalog, values?.tagIds ?? []);
-  const amenities = amenityOptions(catalog);
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -114,25 +114,14 @@ export function SharedRoomFields({
           error={errors.depositSatang}
         />
       </div>
-      {tags.length > 0 ? (
-        <CheckboxGroup
-          name="tagIds"
-          legend="จุดเด่นของห้อง"
-          options={tags}
-          defaultValues={values?.tagIds}
-          error={errors.tagIds}
-        />
-      ) : null}
-      {amenities.length > 0 ? (
-        <CheckboxGroup
-          name="amenityIds"
-          legend="สิ่งอำนวยความสะดวกเพิ่มเติม"
-          hint="เลือกเฉพาะที่ห้องนี้มีเพิ่มจากประเภทห้อง"
-          options={amenities}
-          defaultValues={values?.amenityIds}
-          error={errors.amenityIds}
-        />
-      ) : null}
+      <TagPicker tags={catalog.tags} defaultValues={values?.tagIds} error={errors.tagIds} />
+      <AmenityPicker
+        amenities={catalog.amenities}
+        legend="สิ่งอำนวยความสะดวกเพิ่มเติม"
+        hint="เลือกเฉพาะที่ห้องนี้มีเพิ่มจากประเภทห้อง"
+        defaultValues={values?.amenityIds}
+        error={errors.amenityIds}
+      />
     </>
   );
 }

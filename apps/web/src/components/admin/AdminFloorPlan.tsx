@@ -5,7 +5,7 @@ import {
   type AdminRoomCard,
   MAX_ROOMS_PER_REMOVAL,
 } from '@tew-resident/shared/schemas/rooms';
-import { Archive, ListChecks, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ListChecks, Pencil, Plus, Shapes, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -22,7 +22,7 @@ import { AdminDialog, AdminDialogTitle } from './AdminDialog';
 import { BulkRoomGenerator } from './BulkRoomGenerator';
 import { FloorForm } from './FloorForm';
 import { type RemovalTarget, RemoveRoomsDialog } from './RemoveRoomsDialog';
-import { ResultBar } from './ResultBar';
+import { NO_NOTICE, type Notice, ResultBar } from './ResultBar';
 import { hasRoomTypes, type RoomCatalog } from './room-catalog';
 import { RoomActionsSheet } from './RoomActionsSheet';
 import { RoomForm } from './RoomForm';
@@ -55,7 +55,7 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
   const [open, setOpen] = useState<Open | null>(null);
   const [isChoosing, setChoosing] = useState(false);
   const [chosenIds, setChosenIds] = useState<ReadonlySet<string>>(new Set());
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<Notice>(NO_NOTICE);
   /** A change was made: what had the focus may be gone from the new plan. */
   const hasChanged = useRef(false);
 
@@ -74,7 +74,7 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
   function done(step: Open, result: string) {
     // Not another dialog that was opened while the answer was on its way.
     setOpen((current) => (current === step ? null : current));
-    setMessage(result);
+    setNotice({ message: result });
     hasChanged.current = true;
     router.refresh();
   }
@@ -135,15 +135,14 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
               เลือกหลายห้อง
             </Button>
           ) : null}
-          {ROOM_TYPES_PAGE.isReady ? (
-            <Link
-              href={ROOM_TYPES_PAGE.href}
-              prefetch={false}
-              className={buttonVariants({ variant: 'ghost' })}
-            >
-              {ROOM_TYPES_PAGE.label}
-            </Link>
-          ) : null}
+          <Link
+            href={ROOM_TYPES_PAGE.href}
+            prefetch={false}
+            className={buttonVariants({ variant: 'ghost' })}
+          >
+            <Shapes aria-hidden="true" />
+            {ROOM_TYPES_PAGE.label}
+          </Link>
           <Link
             href="/admin/rooms/archived"
             prefetch={false}
@@ -159,13 +158,9 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
         <TipBox title="ยังไม่มีประเภทห้อง จึงยังเพิ่มห้องไม่ได้" className="mb-5">
           <p>
             ห้องทุกห้องต้องมีประเภท เช่น แอร์ หรือพัดลม{' '}
-            {ROOM_TYPES_PAGE.isReady ? (
-              <Link href={ROOM_TYPES_PAGE.href} className="font-semibold underline">
-                เพิ่มประเภทห้องก่อน
-              </Link>
-            ) : (
-              'หน้าเพิ่มประเภทห้องจะเปิดใช้เร็ว ๆ นี้ ระหว่างนี้เพิ่มชั้นไว้ก่อนได้'
-            )}
+            <Link href={ROOM_TYPES_PAGE.href} prefetch={false} className="font-semibold underline">
+              เพิ่มประเภทห้องก่อน
+            </Link>
           </p>
         </TipBox>
       )}
@@ -245,7 +240,7 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
       )}
 
       <div className="sticky bottom-0 z-30 space-y-2 py-3">
-        <ResultBar message={message} onDismiss={() => setMessage('')} />
+        <ResultBar {...notice} onDismiss={() => setNotice(NO_NOTICE)} />
         {isChoosing ? (
           <section
             aria-label="ห้องที่เลือก"
@@ -294,6 +289,7 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
             goTo={setOpen}
             onDone={(result) => done(open, result)}
             onStale={() => router.refresh()}
+            onNotice={(message, isProblem) => setNotice({ message, isProblem })}
             onClose={close}
           />
         ) : null}
@@ -333,6 +329,7 @@ function Step({
   goTo,
   onDone,
   onStale,
+  onNotice,
   onClose,
 }: {
   open: Open;
@@ -341,6 +338,7 @@ function Step({
   goTo: (next: Open) => void;
   onDone: (message: string) => void;
   onStale: () => void;
+  onNotice: (message: string, isProblem: boolean) => void;
   onClose: () => void;
 }) {
   const { floors } = plan;
@@ -376,6 +374,7 @@ function Step({
         catalog={catalog}
         onDone={onDone}
         onStale={onStale}
+        onNotice={onNotice}
         onRemove={() => goTo({ step: 'remove', target: { kind: 'rooms', ids: [room.id] } })}
       />
     );

@@ -126,7 +126,7 @@ export interface CheckboxGroupProps {
   /** Shared by all: list it in `lists` of useApiForm. */
   name: string;
   legend: string;
-  options: readonly { value: string; label: string }[];
+  options: readonly { value: string; label: string; icon?: ReactNode }[];
   defaultValues?: readonly string[] | undefined;
   hint?: string | undefined;
   error?: string | undefined;
@@ -147,7 +147,7 @@ export function CheckboxGroup({
       <legend className="mb-1 text-sm font-semibold text-ink">{legend}</legend>
       {hint ? <p className="mb-1.5 text-xs text-ink-muted">{hint}</p> : null}
       <ul role="list" className="flex flex-wrap gap-2">
-        {options.map(({ value, label }) => (
+        {options.map(({ value, label, icon }) => (
           <li key={value}>
             <label className="flex min-h-11 items-center gap-2 rounded-xl border border-control-border bg-surface px-3 text-sm text-ink has-checked:border-primary has-checked:bg-primary-tint">
               <input
@@ -159,6 +159,7 @@ export function CheckboxGroup({
                 aria-describedby={error ? errorId : undefined}
                 className="size-5 shrink-0 accent-primary"
               />
+              {icon}
               {label}
             </label>
           </li>

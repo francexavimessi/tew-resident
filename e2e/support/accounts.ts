@@ -112,3 +112,11 @@ export async function fillLogin(page: Page, { email, password }: Credentials): P
   await page.getByLabel('รหัสผ่าน', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
 }
+
+/** Signs in on the login page and opens `path` as a full page load. */
+export async function openAs(page: Page, who: Credentials, path: string): Promise<void> {
+  await page.goto(`/login?next=${encodeURIComponent(path)}`);
+  await fillLogin(page, who);
+  await expect(page).toHaveURL(path);
+  await page.reload();
+}

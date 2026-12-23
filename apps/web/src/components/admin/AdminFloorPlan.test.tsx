@@ -170,7 +170,19 @@ describe('floors', () => {
     expect(screen.getByRole('dialog', { name: 'ชั้น 3' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'แก้ไขชั้น' }));
     expect(screen.getByRole('textbox', { name: /^เลขชั้น/ })).toHaveValue('3');
-    expect(screen.getByRole('textbox', { name: /^ชื่อชั้น/ })).toHaveValue('ชั้น 3');
+    const name = screen.getByRole('textbox', { name: /^ชื่อชั้น/ });
+    expect(name).toHaveValue('ชั้น 3');
+
+    apiRequest.mockResolvedValueOnce({ id: 'x', number: 3, label: 'ชั้นลอย' });
+    await user.clear(name);
+    await user.type(name, 'ชั้นลอย');
+    await user.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      'PATCH',
+      expect.stringMatching(/^\/api\/admin\/floors\//),
+      expect.objectContaining({ body: { number: 3, label: 'ชั้นลอย' } }),
+    );
+    expect(await screen.findByText(/บันทึก ชั้นลอย แล้ว/)).toBeInTheDocument();
   });
 
   it('opens "many rooms" for that floor', async () => {

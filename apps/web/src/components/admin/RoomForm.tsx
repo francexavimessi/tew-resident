@@ -18,6 +18,7 @@ import { ApiError } from '@/lib/api/error';
 import { sendOnce } from '@/lib/api/send-once';
 
 import { AdminDialogTitle } from './AdminDialog';
+import { changedFields } from './changed-fields';
 import { type FloorItem, type RoomCatalog, roomsNumbered } from './room-catalog';
 import { chosenSchema, SHARED_LISTS, SharedRoomFields, sharedRoomShape } from './room-fields';
 
@@ -44,17 +45,6 @@ const valuesOf = ({ floor, roomType, ...room }: AdminRoom) => ({
   amenityIds: room.amenityIds,
 });
 
-const comparable = (value: unknown) =>
-  JSON.stringify(Array.isArray(value) ? [...(value as string[])].sort() : value);
-
-/** What of the form differs from the room: only that is sent, so nothing else is overwritten. */
-function changesOf(values: Values, room: AdminRoom): Partial<Values> {
-  const current: Record<string, unknown> = valuesOf(room);
-  return Object.fromEntries(
-    Object.entries(values).filter(([key, value]) => comparable(value) !== comparable(current[key])),
-  );
-}
-
 async function create(values: Values): Promise<void> {
   await sendOnce<unknown>(
     () => apiRequest('POST', '/api/admin/rooms', { body: values, schema: adminRoomSchema }),
@@ -68,7 +58,7 @@ async function create(values: Values): Promise<void> {
 }
 
 async function update(values: Values, room: AdminRoom): Promise<void> {
-  const body = changesOf(values, room);
+  const body = changedFields(values, valuesOf(room));
   if (Object.keys(body).length === 0) {
     throw new ApiError(400, 'VALIDATION', 'ยังไม่ได้แก้ไขข้อมูลใดของห้องนี้');
   }
@@ -77,7 +67,7 @@ async function update(values: Values, room: AdminRoom): Promise<void> {
     () => apiRequest('PATCH', path, { body, schema: adminRoomSchema }),
     async () => {
       const now = await apiRequest('GET', path, { schema: adminRoomSchema });
-      return Object.keys(changesOf(values, now)).length === 0 ? now : undefined;
+      return Object.keys(changedFields(values, valuesOf(now))).length === 0 ? now : undefined;
     },
   );
 }

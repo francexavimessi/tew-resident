@@ -45,7 +45,7 @@ export const ADMIN_SECTIONS: readonly (AdminPage & { icon: LucideIcon })[] = [
 export const ROOM_TYPES_PAGE: AdminPage = {
   href: '/admin/rooms/types',
   label: 'ประเภทห้อง',
-  isReady: false,
+  isReady: true,
 };
 
 /** Every page of the back office, also those that are not in the menu. */

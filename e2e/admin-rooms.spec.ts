@@ -1,11 +1,4 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  type Response,
-  test,
-} from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
 
 import type { Dashboard } from '../packages/shared/src/schemas/dashboard.ts';
 import type { AdminFloorPlan } from '../packages/shared/src/schemas/rooms.ts';
@@ -14,6 +7,7 @@ import {
   type Credentials,
   fillLogin,
   newEmail,
+  openAs,
   post,
   signedInClient,
 } from './support/accounts.ts';
@@ -58,12 +52,7 @@ async function publicCount(page: Page): Promise<string | null> {
   return (await heading.count()) === 0 ? null : heading.textContent();
 }
 
-async function open(page: Page, path: string): Promise<Response | null> {
-  await page.goto(`/login?next=${encodeURIComponent(path)}`);
-  await fillLogin(page, account);
-  await expect(page).toHaveURL(path);
-  return page.reload();
-}
+const open = (page: Page, path: string) => openAs(page, account, path);
 
 async function fillPrices(form: Locator): Promise<void> {
   await form.getByRole('combobox', { name: 'ประเภทห้อง' }).selectOption({ label: typeName });
@@ -109,7 +98,13 @@ test('the back office is for admins only, and says noindex (AC-8, AC-35)', async
   await expect(page).toHaveURL('/login?next=/admin/rooms');
   await fillLogin(page, account);
   await expect(page).toHaveURL('/admin/rooms');
-  for (const path of ['/admin', '/admin/rooms', '/admin/rooms/archived', '/admin/notifications']) {
+  for (const path of [
+    '/admin',
+    '/admin/rooms',
+    '/admin/rooms/types',
+    '/admin/rooms/archived',
+    '/admin/notifications',
+  ]) {
     expect((await page.goto(path))?.status(), path).toBe(200);
     await expect(page.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
   }
@@ -202,6 +197,29 @@ test('AC-17: a changed price and closing for maintenance show on the public site
   await tile(page, number(1)).click();
   await dialog(page).getByRole('button', { name: 'เปิดให้จองอีกครั้ง' }).click();
   await result(page, `เปิดให้จองห้อง ${number(1)} แล้ว`);
+});
+
+test('a floor gets another name, and an empty name is the usual one again', async ({ page }) => {
+  await open(page, '/admin/rooms');
+  const rename = async (from: string, to: string, saved: string) => {
+    await page.getByRole('button', { name: `จัดการ ${from}` }).click();
+    await dialog(page).getByRole('button', { name: 'แก้ไขชั้น' }).click();
+    await expect(dialog(page).getByRole('textbox', { name: /^เลขชั้น/ })).toHaveValue(
+      String(floorNumber),
+    );
+    await dialog(page).getByRole('textbox', { name: /^ชื่อชั้น/ }).fill(to);
+    await dialog(page).getByRole('button', { name: 'บันทึก' }).click();
+    await result(page, `บันทึก ${saved} แล้ว`);
+  };
+  await rename(label(), 'ชั้นดาดฟ้า', 'ชั้นดาดฟ้า');
+  // The rooms keep their numbers.
+  await expect(tile(page, number(1))).toBeVisible();
+  await page.goto('/rooms?view=plan');
+  await expect(page.getByRole('heading', { name: /^ชั้นดาดฟ้า · ว่าง/ })).toBeVisible();
+
+  await page.goto('/admin/rooms');
+  await rename('ชั้นดาดฟ้า', '', label());
+  expect(await publicCount(page)).toBe(`${label()} · ว่าง 13/13 ห้อง`);
 });
 
 test('AC-39: rooms are chosen by keyboard and removed together, and the public count drops', async ({
@@ -372,6 +390,37 @@ test('AC-32: the bell counts, opens and marks read, and never leads to a missing
   await page.getByRole('main').getByRole('button', { name: 'อ่านทั้งหมดแล้ว' }).click();
   await expect(bell).toHaveAccessibleName('การแจ้งเตือน');
   await expect(page.getByRole('main').getByText('ใหม่', { exact: true })).toHaveCount(0);
+});
+
+test('AC-32: older notifications are on a second page', async ({ page }) => {
+  await withE2eDb((db) =>
+    db.query(
+      // 21 on pages of 20; the last one is the oldest.
+      `WITH me AS (SELECT id FROM users WHERE email = $1),
+       gone AS (DELETE FROM notifications WHERE recipient_user_id = (SELECT id FROM me)),
+       event AS (
+         INSERT INTO outbox_events (type, entity, processed_at)
+         SELECT 'MAIL_CAP_REACHED', 'mail', now() FROM generate_series(1, 21) RETURNING id, type
+       ),
+       numbered AS (SELECT id, type, row_number() OVER () AS n FROM event)
+       INSERT INTO notifications (recipient_user_id, event_id, type, title, link_path, created_at)
+       SELECT me.id, numbered.id, numbered.type, 'รายการที่ ' || n || ' จบ', '/admin/rooms',
+              now() - n * interval '1 minute'
+       FROM numbered, me`,
+      [account.email],
+    ),
+  );
+  await open(page, '/admin/notifications');
+  const main = page.getByRole('main');
+  await expect(main.getByText('หน้า 1 จาก 2')).toBeVisible();
+  await expect(main.getByText('รายการที่ 1 จบ')).toBeVisible();
+  await expect(main.getByText('รายการที่ 21 จบ')).toHaveCount(0);
+  await main.getByRole('link', { name: 'เก่ากว่า' }).click();
+  await expect(page).toHaveURL('/admin/notifications?page=2');
+  await expect(main.getByText('รายการที่ 21 จบ')).toBeVisible();
+  await expect(main.getByText('รายการที่ 20 จบ')).toHaveCount(0);
+  await main.getByRole('link', { name: 'ใหม่กว่า' }).click();
+  await expect(main.getByText('หน้า 1 จาก 2')).toBeVisible();
 });
 
 test('works on a phone: the menu, a room and the choice of rooms', async ({ page }) => {

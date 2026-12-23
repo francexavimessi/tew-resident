@@ -1,5 +1,6 @@
 import type { Dashboard, RoomCounts } from '@tew-resident/shared/schemas/dashboard';
 import type { NotificationItem } from '@tew-resident/shared/schemas/notifications';
+import type { AdminPhoto } from '@tew-resident/shared/schemas/photos';
 import type { RoomType } from '@tew-resident/shared/schemas/room-types';
 import type {
   AdminFloorPlan,
@@ -56,22 +57,43 @@ export function makePlan(floors: AdminFloor[]): AdminFloorPlan {
 export const TYPE_AIR = uuid(9001);
 export const TYPE_OLD = uuid(9002);
 
-const makeType = (id: string, name: string, archived = false): RoomType => ({
-  id,
-  code: 'x',
-  name,
+export const makeRoomType = (overrides: Partial<RoomType> = {}): RoomType => ({
+  id: TYPE_AIR,
+  code: 'air',
+  name: 'แอร์',
   description: null,
   tourUrl: null,
   amenityIds: [],
   floorPlan: null,
   photos: [],
-  archived,
+  archived: false,
   roomCount: 1,
+  ...overrides,
 });
+
+/** Photo number `n` of room 301; the first is the cover. */
+export const makePhoto = (n: number, overrides: Partial<AdminPhoto> = {}): AdminPhoto => ({
+  id: uuid(7000 + n),
+  src: `/media/${uuid(8000 + n)}`,
+  altText: null,
+  defaultAlt: 'ห้อง 301 แอร์ 24 ตร.ม.',
+  caption: null,
+  category: 'ROOM',
+  isCover: n === 1,
+  ...overrides,
+});
+
+const JPEG = [0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1];
+/** A file that begins like a picture of a phone. */
+export const makePicture = (name = 'room.jpg', bytes: readonly number[] = JPEG): File =>
+  new File([new Uint8Array(bytes)], name, { type: 'image/jpeg' });
 
 /** Types: แอร์ and the archived โบราณ. Tags: ห้องมุม and the archived วิวสวน. Amenity: ตู้เย็น. */
 export const makeCatalog = (overrides: Partial<RoomCatalog> = {}): RoomCatalog => ({
-  roomTypes: [makeType(TYPE_AIR, 'แอร์'), makeType(TYPE_OLD, 'โบราณ', true)],
+  roomTypes: [
+    makeRoomType(),
+    makeRoomType({ id: TYPE_OLD, code: 'old', name: 'โบราณ', archived: true }),
+  ],
   tags: [
     { id: uuid(9101), label: 'ห้องมุม', archived: false, roomCount: 1 },
     { id: uuid(9102), label: 'วิวสวน', archived: true, roomCount: 1 },
