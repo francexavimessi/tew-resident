@@ -29,15 +29,3 @@ export type PublicFloor<Room extends PublicRoomCard = PublicRoomCard> = Omit<
   PublicFloorResponse,
   'rooms'
 > & { rooms: Room[] };
-
-/**
- * A room on /admin/rooms (T25/T27). It carries every public card field, so the admin API must
- * also send `amenities` and `moveInTotalSatang`.
- */
-export interface AdminRoomCard extends PublicRoomCard {
-  id: string;
-  tenantName?: string;
-  activeBookingId?: string;
-  activeTenancyId?: string;
-  unpaidBillCount: number;
-}

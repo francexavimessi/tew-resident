@@ -60,3 +60,7 @@ export function readApiError(status: number, body: unknown): ApiError {
       : 'เกิดข้อผิดพลาด กรุณาลองใหม่';
   return new ApiError(status, 'INTERNAL', message);
 }
+
+/** What to show for a failure: an ApiError as it is, and a general message for anything else. */
+export const toApiError = (error: unknown): ApiError =>
+  error instanceof ApiError ? error : readApiError(500, undefined);

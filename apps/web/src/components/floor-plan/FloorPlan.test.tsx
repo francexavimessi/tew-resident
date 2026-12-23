@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { AdminRoomCard, PublicFloor } from '@/lib/api/public-types';
+import { makeAdminFloor, makeAdminRoom } from '@/test/admin-fixtures';
 import { makeFloor, makeRoom, makeRooms } from '@/test/room-fixtures';
 
 import { FloorPlan } from './FloorPlan';
@@ -119,14 +119,14 @@ describe('FloorPlan', () => {
   });
 
   it('lets the admin plan render its own room control with the admin fields', () => {
-    const adminFloor: PublicFloor<AdminRoomCard> = {
-      ...makeFloor(3, []),
-      rooms: [{ ...makeRoom({ status: 'OCCUPIED' }), id: 'r-301', unpaidBillCount: 2 }],
-    };
+    const adminFloor = makeAdminFloor(3, [
+      makeAdminRoom({ status: 'OCCUPIED', unpaidBillCount: 2 }),
+    ]);
     render(
       <FloorPlan
         floors={[adminFloor]}
         emptyFloorText={EMPTY}
+        renderFloorActions={(floor) => <button type="button">จัดการ {floor.id}</button>}
         renderRoom={(room) => (
           <button type="button">
             {room.number} บิลค้าง {room.unpaidBillCount}
@@ -136,5 +136,8 @@ describe('FloorPlan', () => {
     );
     expect(screen.getByRole('button', { name: '301 บิลค้าง 2' })).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `จัดการ ${adminFloor.id}` })).toBeInTheDocument();
+    // The actions are beside the heading, not part of the floor's name.
+    expect(screen.getByRole('region', { name: 'ชั้น 3 · ว่าง 0/1 ห้อง' })).toBeInTheDocument();
   });
 });

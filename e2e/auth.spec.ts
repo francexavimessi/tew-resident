@@ -173,9 +173,8 @@ test('an admin gets 403 at /resident, in Thai and without a redirect (AC-8)', as
 
   await page.getByRole('link', { name: 'บัญชีของฉัน' }).click();
   await expect(page).toHaveURL('/my/account');
-  // Until T27 the home page of an admin is /my/account.
   await page.goto('/login');
-  await expect(page).toHaveURL('/my/account');
+  await expect(page).toHaveURL('/admin');
 });
 
 test('moving out closes /resident at once, also for a page that is open (AC-16)', async ({
@@ -301,10 +300,10 @@ test('`next` never leads out of the site', async ({ page }) => {
     await page.context().clearCookies();
     await page.goto(`/login?next=${encodeURIComponent(next)}`);
     await fillLogin(page, adminAccount);
-    await expect(page, next).toHaveURL('/my/account');
+    await expect(page, next).toHaveURL('/admin');
     // Already signed in: the server's redirect follows the same rule.
     await page.goto(`/login?next=${encodeURIComponent(next)}`);
-    expect(page.url(), next).toBe(`${BASE_URL}/my/account`);
+    expect(page.url(), next).toBe(`${BASE_URL}/admin`);
   }
 });
 
@@ -351,7 +350,7 @@ test('what was typed before JavaScript ran is kept, and sent', async ({ page }) 
   await expect(page).toHaveURL('/login');
   release();
   await page.getByRole('main').getByRole('button', { name: 'เข้าสู่ระบบ' }).click();
-  await expect(page).toHaveURL('/my/account');
+  await expect(page).toHaveURL('/admin');
 });
 
 test('a public page is the same HTML for everybody; the menu comes afterwards, without a shift', async ({
@@ -376,7 +375,7 @@ test('a public page is the same HTML for everybody; the menu comes afterwards, w
 
   await link.click();
   await fillLogin(page, adminAccount);
-  await expect(page).toHaveURL('/my/account');
+  await expect(page).toHaveURL('/admin');
   expect(await html()).toBe(asGuest);
 
   await page.goto('/rooms');

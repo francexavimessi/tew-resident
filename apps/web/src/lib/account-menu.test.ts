@@ -13,15 +13,15 @@ describe('homePath', () => {
     expect(homePath(former)).toBe('/my/account');
   });
 
-  it('is a page that exists for an admin, until T27 builds /admin', () => {
-    expect(homePath(admin)).toBe('/my/account');
+  it('is the back office for an admin', () => {
+    expect(homePath(admin)).toBe('/admin');
   });
 });
 
 describe('accountLinks', () => {
-  it('shows "my room" to a current resident only', () => {
+  it('shows "my room" to a current resident and the back office to an admin only', () => {
     expect(accountLinks(makeMe()).map(({ href }) => href)).toEqual(['/resident', '/my/account']);
     expect(accountLinks(former).map(({ href }) => href)).toEqual(['/my/account']);
-    expect(accountLinks(admin).map(({ href }) => href)).toEqual(['/my/account']);
+    expect(accountLinks(admin).map(({ href }) => href)).toEqual(['/admin', '/my/account']);
   });
 });

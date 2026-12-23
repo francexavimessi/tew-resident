@@ -37,9 +37,21 @@ describe('pages for signed-in people (AC-8)', () => {
 
   it('are found by this test', () => {
     expect(pages.filter(isForAccounts)).toEqual(
-      expect.arrayContaining(['resident/page.tsx', 'my/(account)/account/page.tsx']),
+      expect.arrayContaining([
+        'admin/page.tsx',
+        'admin/rooms/page.tsx',
+        'resident/page.tsx',
+        'my/(account)/account/page.tsx',
+      ]),
     );
   });
+
+  it.each(files.filter((file) => /^admin\/(?:.*\/)?(?:page|layout)\.tsx$/.test(file)))(
+    '%s is for admins only',
+    (file) => {
+      expect(read(file)).toMatch(/await requirePageRole\(\['ADMIN'\]\)/);
+    },
+  );
 });
 
 describe('pages outside the public group (AC-35, R10)', () => {

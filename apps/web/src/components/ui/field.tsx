@@ -19,48 +19,41 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
 const inputClass =
   'h-12 w-full min-w-0 rounded-xl border border-control-border bg-surface px-3 text-base text-ink aria-invalid:border-2 aria-invalid:border-cta';
 
-export interface TextFieldProps extends Omit<ComponentProps<'input'>, 'id' | 'name'> {
-  /** The key of the value in the request, and of its message in `fields`. */
-  name: string;
+interface FieldFrameProps {
   label: string;
   /** Always shown, e.g. the rule for a new password. */
   hint?: string | undefined;
   /** `form.errors[name]` of useApiForm. */
   error?: string | undefined;
-  /** Inside the right end of the input. */
-  action?: ReactNode;
 }
 
-/** A labelled input with its hint and error, both read out with it. Uncontrolled. */
-export function TextField({
-  name,
+/** What a control needs so that its label, hint and error are read out with it. */
+interface ControlProps {
+  id: string;
+  'aria-invalid': true | undefined;
+  'aria-describedby': string | undefined;
+}
+
+function FieldFrame({
   label,
   hint,
   error,
-  action,
-  className,
-  ...input
-}: TextFieldProps) {
+  children,
+}: FieldFrameProps & { children: (control: ControlProps) => ReactNode }) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(' ');
   return (
-    <div>
+    <div className="min-w-0">
       <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
         {label}
       </label>
-      <div className="relative">
-        <input
-          id={id}
-          name={name}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy || undefined}
-          className={cn(inputClass, action && 'pr-12', className)}
-          {...input}
-        />
-        {action}
-      </div>
+      {children({
+        id,
+        'aria-invalid': error ? true : undefined,
+        'aria-describedby': describedBy || undefined,
+      })}
       {error ? <FieldError id={errorId}>{error}</FieldError> : null}
       {hint ? (
         <p id={hintId} className="mt-1 text-xs text-ink-muted">
@@ -68,6 +61,111 @@ export function TextField({
         </p>
       ) : null}
     </div>
+  );
+}
+
+export interface TextFieldProps
+  extends Omit<ComponentProps<'input'>, 'id' | 'name'>, FieldFrameProps {
+  /** The key of the value in the request, and of its message in `fields`. */
+  name: string;
+  /** Inside the right end of the input. */
+  action?: ReactNode;
+}
+
+/** A labelled input with its hint and error, both read out with it. Uncontrolled. */
+export function TextField({ label, hint, error, action, className, ...input }: TextFieldProps) {
+  return (
+    <FieldFrame label={label} hint={hint} error={error}>
+      {(control) => (
+        <div className="relative">
+          <input {...control} className={cn(inputClass, action && 'pr-12', className)} {...input} />
+          {action}
+        </div>
+      )}
+    </FieldFrame>
+  );
+}
+
+export interface TextAreaFieldProps
+  extends Omit<ComponentProps<'textarea'>, 'id' | 'name'>, FieldFrameProps {
+  name: string;
+}
+
+export function TextAreaField({ label, hint, error, className, ...input }: TextAreaFieldProps) {
+  return (
+    <FieldFrame label={label} hint={hint} error={error}>
+      {(control) => (
+        <textarea
+          {...control}
+          rows={3}
+          className={cn(inputClass, 'h-auto py-2.5', className)}
+          {...input}
+        />
+      )}
+    </FieldFrame>
+  );
+}
+
+export interface SelectFieldProps
+  extends Omit<ComponentProps<'select'>, 'id' | 'name'>, FieldFrameProps {
+  name: string;
+  /** Pass a first `<option value="">` when nothing is chosen yet. */
+  children: ReactNode;
+}
+
+/** The select of the browser itself: a phone shows its own picker. */
+export function SelectField({ label, hint, error, className, ...select }: SelectFieldProps) {
+  return (
+    <FieldFrame label={label} hint={hint} error={error}>
+      {(control) => <select {...control} className={cn(inputClass, className)} {...select} />}
+    </FieldFrame>
+  );
+}
+
+export interface CheckboxGroupProps {
+  /** Shared by all: list it in `lists` of useApiForm. */
+  name: string;
+  legend: string;
+  options: readonly { value: string; label: string }[];
+  defaultValues?: readonly string[] | undefined;
+  hint?: string | undefined;
+  error?: string | undefined;
+}
+
+/** Any number of choices of one list. */
+export function CheckboxGroup({
+  name,
+  legend,
+  options,
+  defaultValues = [],
+  hint,
+  error,
+}: CheckboxGroupProps) {
+  const errorId = useId();
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-1 text-sm font-semibold text-ink">{legend}</legend>
+      {hint ? <p className="mb-1.5 text-xs text-ink-muted">{hint}</p> : null}
+      <ul role="list" className="flex flex-wrap gap-2">
+        {options.map(({ value, label }) => (
+          <li key={value}>
+            <label className="flex min-h-11 items-center gap-2 rounded-xl border border-control-border bg-surface px-3 text-sm text-ink has-checked:border-primary has-checked:bg-primary-tint">
+              <input
+                type="checkbox"
+                name={name}
+                value={value}
+                defaultChecked={defaultValues.includes(value)}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
+                className="size-5 shrink-0 accent-primary"
+              />
+              {label}
+            </label>
+          </li>
+        ))}
+      </ul>
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
+    </fieldset>
   );
 }
 

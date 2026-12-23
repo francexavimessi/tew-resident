@@ -84,13 +84,16 @@ describe('UserMenu of a signed-in person', () => {
     expect(apiRequest).not.toHaveBeenCalled();
   });
 
-  it('has no page an admin or former resident cannot open', async () => {
+  it('has only the pages that an admin or a former resident can open', async () => {
     const user = userEvent.setup();
-    for (const role of ['ADMIN', 'RESIDENT'] as const) {
+    for (const [role, pages] of [
+      ['ADMIN', ['/admin', '/my/account']],
+      ['RESIDENT', ['/my/account']],
+    ] as const) {
       const person = makeMe({ role, isCurrentResident: false, residence: null });
       const { unmount } = render(<UserMenu person={person} />);
       await user.click(await menuButton());
-      expect(links()).toEqual(['/my/account']);
+      expect(links()).toEqual(pages);
       unmount();
     }
   });

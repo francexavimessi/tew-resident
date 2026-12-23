@@ -23,6 +23,15 @@ async function seriousViolations(page: Page): Promise<string[]> {
     .flatMap((v) => v.nodes.map((node) => `${v.id}: ${node.target.join(' ')}`));
 }
 
+/** No such violation, and nothing that makes the page scroll sideways. */
+async function check(page: Page): Promise<void> {
+  expect(await seriousViolations(page), page.url()).toEqual([]);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, `sideways scroll at ${page.url()}`).toBe(0);
+}
+
 /** Presses Tab until `target` has focus; fails after `max` presses. */
 async function tabTo(page: Page, target: Locator, max: number): Promise<number> {
   for (let presses = 1; presses <= max; presses += 1) {
@@ -170,14 +179,6 @@ test.describe('login and account pages', () => {
     await admin.dispose();
   });
 
-  async function check(page: Page): Promise<void> {
-    expect(await seriousViolations(page), page.url()).toEqual([]);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow, `sideways scroll at ${page.url()}`).toBe(0);
-  }
-
   for (const viewport of [
     { width: 360, height: 740 },
     { width: 1280, height: 800 },
@@ -205,6 +206,74 @@ test.describe('login and account pages', () => {
         await page.goto(path);
         await check(page);
       }
+    });
+  }
+});
+
+test.describe('the back office', () => {
+  let account: Credentials;
+  test.beforeAll(() => {
+    account = createAdmin('a11y');
+  });
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`has no serious or critical axe violation at ${viewport.width}px`, async ({ page }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      await page.goto('/login?next=/admin');
+      await fillLogin(page, account);
+      await expect(page).toHaveURL('/admin');
+      for (const path of ['/admin', '/admin/notifications', '/admin/rooms/archived']) {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await check(page);
+      }
+      await page.getByRole('button', { name: /^การแจ้งเตือน/ }).click();
+      await check(page);
+      await page.keyboard.press('Escape');
+      if (viewport.width < 1024) {
+        await page.getByRole('button', { name: 'เมนู', exact: true }).click();
+        await check(page);
+        await page.keyboard.press('Escape');
+      }
+
+      await page.goto('/admin/rooms');
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await check(page);
+      const main = page.getByRole('main');
+      const dialog = page.getByRole('dialog');
+      const steps = [
+        [main.getByRole('button', { name: 'เพิ่มชั้น' })],
+        [main.getByRole('button', { name: 'เพิ่มห้องหลายห้อง' })],
+        [main.getByRole('button', { name: /^จัดการ/ }).first()],
+        [
+          main.getByRole('button', { name: /^จัดการ/ }).first(),
+          dialog.getByRole('button', { name: 'เพิ่มห้องเดียว' }),
+        ],
+        [main.getByRole('button', { name: /^ห้อง / }).first()],
+        [
+          main.getByRole('button', { name: /^ห้อง / }).first(),
+          dialog.getByRole('button', { name: 'แก้ไขข้อมูลห้อง' }),
+        ],
+        [
+          main.getByRole('button', { name: /^ห้อง / }).first(),
+          dialog.getByRole('button', { name: 'ลบห้องนี้' }),
+        ],
+      ];
+      for (const presses of steps) {
+        for (const button of presses) await button.click();
+        await expect(dialog.getByText(/^กำลัง/)).toHaveCount(0);
+        await check(page);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+      }
+      await main.getByRole('button', { name: 'เลือกหลายห้อง' }).click();
+      await main.getByRole('checkbox').first().check();
+      await check(page);
     });
   }
 });

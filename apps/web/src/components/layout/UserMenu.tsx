@@ -3,13 +3,14 @@
 import { meSchema } from '@tew-resident/shared/schemas/auth';
 import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
-import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { LogoutButton } from '@/components/auth/LogoutButton';
 import { accountLinks, type Person } from '@/lib/account-menu';
 import { apiRequest } from '@/lib/api/client';
 import { isUnauthenticated } from '@/lib/api/error';
 import { forgetSignIn, mayBeSignedIn, rememberSignIn } from '@/lib/session-hint';
+import { useDisclosure } from '@/lib/use-disclosure';
 import { cn } from '@/lib/utils';
 
 const itemClass =
@@ -66,33 +67,13 @@ export function UserMenu({ person: known }: UserMenuProps) {
 }
 
 function Menu({ person }: { person: Person }) {
-  const [isOpen, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const { isOpen, setOpen, rootProps } = useDisclosure(root, button);
   const panelId = useId();
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [isOpen]);
-
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !isOpen) return;
-    setOpen(false);
-    button.current?.focus();
-  }
-
-  function onBlur(event: FocusEvent) {
-    // No relatedTarget: the window lost the focus, or a tap on something that takes none.
-    if (event.relatedTarget && !root.current?.contains(event.relatedTarget)) setOpen(false);
-  }
-
   return (
-    <div ref={root} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div ref={root} {...rootProps}>
       <button
         ref={button}
         type="button"

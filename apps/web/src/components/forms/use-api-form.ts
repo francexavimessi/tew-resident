@@ -18,6 +18,8 @@ export type FieldErrors = Readonly<Partial<Record<string, string>>>;
 export interface ApiFormOptions<Schema extends z.ZodType> {
   /** Checks the fields, by their `name`, before anything is sent: the API's own schema. */
   schema: Schema;
+  /** Fields that can have several values, such as checkboxes with one name: always an array. */
+  lists?: readonly string[];
   /**
    * Sends the parsed values. The form is busy until this settles; return `goTo(…)` to stay busy
    * while the next page loads. An ApiError is shown in the form.
@@ -76,6 +78,7 @@ function toFailure(error: ApiError, form: HTMLFormElement): Failure {
  */
 export function useApiForm<Schema extends z.ZodType>({
   schema,
+  lists = [],
   send,
 }: ApiFormOptions<Schema>): ApiForm {
   const ref = useRef<HTMLFormElement>(null);
@@ -96,7 +99,11 @@ export function useApiForm<Schema extends z.ZodType>({
   }, [failure]);
 
   async function submit(form: HTMLFormElement) {
-    const parsed = schema.safeParse(Object.fromEntries(new FormData(form)));
+    const typed = new FormData(form);
+    const parsed = schema.safeParse({
+      ...Object.fromEntries(typed),
+      ...Object.fromEntries(lists.map((name) => [name, typed.getAll(name)])),
+    });
     if (!parsed.success) {
       setFailure({ errors: messagesOf(parsed.error), error: null });
       return;
