@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { integer, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { sql, type SQL } from 'drizzle-orm';
+import { type AnyPgColumn, integer, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 /**
  * Column builders shared by the tables. Each is a function so every table gets its own builder.
@@ -27,3 +27,9 @@ export const sortOrder = () => integer('sort_order').notNull().default(0);
 
 /** Archived rows stay for history and can be restored; NULL means live. */
 export const archivedAt = () => timestamptz('archived_at');
+
+/**
+ * CHECK expression of a column that holds a SHA-256 or HMAC-SHA256 as lowercase hex. It stops code
+ * that forgets to hash: a base64url token, a 6-digit code, an email or an IP address never matches.
+ */
+export const isSha256Hex = (column: AnyPgColumn): SQL => sql`${column} ~ '^[0-9a-f]{64}$'`;

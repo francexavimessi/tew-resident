@@ -9,12 +9,15 @@ import {
   bookings,
   files,
   floors,
+  outboxEvents,
   photos,
   roomTags,
   roomTypes,
   rooms,
   tenancies,
   users,
+  visits,
+  visitSlots,
 } from '../src/db/schema';
 
 /**
@@ -43,6 +46,9 @@ export type FileRow = typeof files.$inferSelect;
 export type Photo = typeof photos.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type Tenancy = typeof tenancies.$inferSelect;
+export type OutboxEvent = typeof outboxEvents.$inferSelect;
+export type VisitSlot = typeof visitSlots.$inferSelect;
+export type Visit = typeof visits.$inferSelect;
 
 export async function createUser(
   db: Queryable,
@@ -212,6 +218,57 @@ export async function createTenancy(
         ...overrides,
         roomId,
         userId,
+      })
+      .returning(),
+  );
+}
+
+/** A BOOKING_CREATED event about nothing in particular, not dispatched yet. */
+export async function createOutboxEvent(
+  db: Queryable,
+  overrides: Partial<PgInsertValue<typeof outboxEvents>> = {},
+): Promise<OutboxEvent> {
+  return single(
+    await db
+      .insert(outboxEvents)
+      .values({ type: 'BOOKING_CREATED', entity: 'booking', entityId: randomUUID(), ...overrides })
+      .returning(),
+  );
+}
+
+/** A 30-minute slot in the future; every call takes a later one, since `starts_at` is unique. */
+export async function createVisitSlot(
+  db: Queryable,
+  overrides: Partial<PgInsertValue<typeof visitSlots>> = {},
+): Promise<VisitSlot> {
+  const startsAt = new Date(Date.UTC(2099, 0, 1) + nextNumber() * 30 * 60_000);
+  const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+  return single(
+    await db
+      .insert(visitSlots)
+      .values({ startsAt, endsAt, ...overrides })
+      .returning(),
+  );
+}
+
+/** A verified viewing, REQUESTED, in a new slot unless given. It has no rooms (`visit_rooms`). */
+export async function createVisit(
+  db: Queryable,
+  overrides: Partial<PgInsertValue<typeof visits>> = {},
+): Promise<Visit> {
+  const n = nextNumber();
+  const slotId = overrides.slotId ?? (await createVisitSlot(db)).id;
+  return single(
+    await db
+      .insert(visits)
+      .values({
+        contactName: `ผู้นัดทดสอบ ${n}`,
+        contactEmail: `visitor${n}@example.test`,
+        contactPhone: fakePhone(n),
+        consentAt: sql`now()`,
+        emailVerifiedAt: sql`now()`,
+        ...overrides,
+        slotId,
       })
       .returning(),
   );

@@ -11,9 +11,12 @@ import { findPgError, isDbError, redactDbErrors } from './db/errors';
  * Redaction: any key that names a secret or personal data is replaced with REDACTED, at any depth,
  * in log objects, child logger bindings and serialized errors. A key is sensitive when it
  *   - is `code` (verification codes), `lineId`, `line_id`, `lineUserId` or `bookerName`, or
+ *   - is `payload` (submitted forms), `value` (blocked emails and phone numbers), `note` or
+ *     `adminNote` (free text), or
  *   - starts with `contact` (contactName, contact_phone, ...), or
- *   - contains password, token, secret, cookie, authorization, email, phone, fullname or full_name
- *     (newPassword, resetToken, set-cookie, Authorization, contactEmail, phoneNumber, ...).
+ *   - contains password, token, secret, cookie, authorization, hmac, email, phone, fullname,
+ *     full_name, promptpay or paymentaccount (newPassword, resetToken, set-cookie, Authorization,
+ *     codeHmac, contactEmail, phoneNumber, promptpayId, payment_account_number, ...).
  * Matching ignores case. Binary values (Buffer, typed arrays) are always redacted: they can hold
  * raw request bytes, as `rawPacket` of an HTTP parser error does (cookies and all).
  * Request bodies and headers are never logged: the request serializer only records method, path
@@ -33,10 +36,14 @@ const SENSITIVE_PARTS = [
   'secret',
   'cookie',
   'authorization',
+  'hmac',
   'email',
   'phone',
   'fullname',
   'full_name',
+  'promptpay',
+  'paymentaccount',
+  'payment_account',
 ];
 /** Matched whole: `pipelineId` contains `lineid`. */
 const SENSITIVE_KEYS = new Set([
@@ -47,6 +54,11 @@ const SENSITIVE_KEYS = new Set([
   'line_user_id',
   'bookername',
   'booker_name',
+  'payload',
+  'value',
+  'note',
+  'adminnote',
+  'admin_note',
 ]);
 /** Top-level keys whose class instances (Fastify's request and reply) have their own serializer. */
 const SERIALIZED_KEYS = new Set(['req', 'res']);

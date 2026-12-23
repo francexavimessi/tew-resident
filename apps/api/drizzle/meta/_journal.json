@@ -15,6 +15,13 @@
       "when": 1797440314372,
       "tag": "0001_room_status_view",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798024067638,
+      "tag": "0002_accounts_guest_visits",
+      "breakpoints": true
     }
   ]
 }

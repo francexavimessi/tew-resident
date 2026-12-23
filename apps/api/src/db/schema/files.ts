@@ -45,8 +45,8 @@ export const files = pgTable(
       'files_dimensions_ck',
       sql`(${t.width} IS NULL OR ${t.width} > 0) AND (${t.height} IS NULL OR ${t.height} > 0)`,
     ),
-    // Written as NOT IN so adding PAYMENT_QR (ownerless) in 0002 needs no change here. Deposit slips
-    // belong to a booker, who has no account, so they have no owner either.
+    // Written as NOT IN so PAYMENT_QR (ownerless, added in 0002) needed no change here. Deposit
+    // slips belong to a booker, who has no account, so they have no owner either.
     check(
       'files_owner_ck',
       sql`${t.kind} NOT IN ('PAYMENT_SLIP', 'MAINTENANCE_PHOTO') OR ${t.ownerUserId} IS NOT NULL`,

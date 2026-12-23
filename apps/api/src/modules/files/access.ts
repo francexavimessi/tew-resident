@@ -36,9 +36,9 @@ const ownerOrAdmin: Rule = (actor, file) =>
 const never: Rule = () => false;
 
 /**
- * One rule per kind. The Record type makes a new enum value (PAYMENT_QR in migration 0002) a
- * compile error here until it has a rule. A kind that is in the database but not here (an older
- * release running against a newer schema) is closed to everyone.
+ * One rule per kind. The Record type makes a new enum value a compile error here until it has a
+ * rule. A kind that is in the database but not here (an older release running against a newer
+ * schema) is closed to everyone.
  */
 const RULES: Record<FileKind, Rule> = {
   // Public: served by /media/:fileId/:size.
@@ -48,6 +48,8 @@ const RULES: Record<FileKind, Rule> = {
   DEPOSIT_SLIP: isAdmin,
   PAYMENT_SLIP: ownerOrAdmin,
   MAINTENANCE_PHOTO: ownerOrAdmin,
+  // Closed to everyone else until T19 adds: signed-in residents and booker sessions (AC-44).
+  PAYMENT_QR: isAdmin,
 };
 
 export function canOpenPrivateFile(actor: FileActor, file: FileAccessSubject): boolean {

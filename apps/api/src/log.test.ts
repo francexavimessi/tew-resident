@@ -135,6 +135,33 @@ describe('createLogger', () => {
     });
   });
 
+  it('redacts the P2 columns that hold secrets or personal data (migration 0002)', () => {
+    const { logger, lines, entries } = captureLogger();
+    logger.info({
+      verification: {
+        code_hmac: 'sentinel-1',
+        codeHmac: 'sentinel-2',
+        ipHmac: 'sentinel-3',
+        link_token_hash: 'sentinel-4',
+        payload: { name: 'sentinel-5' },
+      },
+      rate: { keyHmac: 'sentinel-6' },
+      blocked: { kind: 'EMAIL', value: 'sentinel-7' },
+      visit: { note: 'sentinel-8', admin_note: 'sentinel-9' },
+      settings: {
+        promptpayId: 'sentinel-10',
+        payment_account_number: 'sentinel-11',
+        paymentAccountName: 'sentinel-12',
+        visitSlotMinutes: 30,
+      },
+    });
+    expect(lines.join('')).not.toContain('sentinel-');
+    expect(entries()[0]).toMatchObject({
+      blocked: { kind: 'EMAIL', value: REDACTED },
+      settings: { visitSlotMinutes: 30 },
+    });
+  });
+
   it('never writes the bytes of a Buffer, in an object, an error or a list', () => {
     const { logger, lines, entries } = captureLogger();
     const bytes = Buffer.from('Cookie: sentinel-bytes');

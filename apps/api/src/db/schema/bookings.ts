@@ -1,11 +1,22 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { primaryId, timestamps, timestamptz } from './columns';
 import { actorKind, bookingSource, bookingStatus } from './enums';
 import { files } from './files';
 import { rooms } from './rooms';
 import { users } from './users';
+import { visits } from './visits';
 
 /**
  * Bookings carry the booker's contact details instead of a user id: bookers have no account.
@@ -45,7 +56,7 @@ export const bookings = pgTable(
     createdByAdminId: uuid('created_by_admin_id').references(() => users.id, {
       onDelete: 'restrict',
     }),
-    /** Booking made from a viewing ("book now"). Migration 0002 adds the foreign key to visits. */
+    /** Booking made from a viewing ("book now"). Foreign key: bookings_visit_fk. */
     visitId: uuid('visit_id'),
     adminNote: text('admin_note'),
     decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'restrict' }),
@@ -59,6 +70,8 @@ export const bookings = pgTable(
     ...timestamps(),
   },
   (t) => [
+    // Added by migration 0002, together with the visits table.
+    foreignKey({ name: 'bookings_visit_fk', columns: [t.visitId], foreignColumns: [visits.id] }),
     uniqueIndex('bookings_one_active_per_room_uq')
       .on(t.roomId)
       .where(sql`${t.status} IN ('PENDING', 'APPROVED')`),
@@ -66,6 +79,9 @@ export const bookings = pgTable(
       .on(sql`lower(${t.contactEmail})`)
       .where(sql`${t.status} IN ('PENDING', 'APPROVED')`),
     index('bookings_room_id_idx').on(t.roomId),
+    // Contact history, cooldown and /my/bookings read bookings in every status; the unique index
+    // above covers active ones only.
+    index('bookings_contact_email_idx').on(sql`lower(${t.contactEmail})`),
     index('bookings_contact_phone_idx').on(t.contactPhone),
     check(
       'bookings_reject_reason_ck',

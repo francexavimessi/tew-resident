@@ -27,6 +27,12 @@ describe('canOpenPrivateFile (AC-4, AC-22)', () => {
     expect(canOpenPrivateFile(owner, file)).toBe(false);
   });
 
+  it('PAYMENT_QR: only ADMIN until T19 adds residents and booker sessions', () => {
+    const file = { kind: 'PAYMENT_QR', ownerUserId: null } as const;
+    expect(canOpenPrivateFile(admin, file)).toBe(true);
+    expect(canOpenPrivateFile(owner, file)).toBe(false);
+  });
+
   it.each(['ROOM_PHOTO', 'DORM_IMAGE'] as const)(
     '%s is public and served by /media, never by /api/files',
     (kind) => {
@@ -37,7 +43,7 @@ describe('canOpenPrivateFile (AC-4, AC-22)', () => {
 });
 
 describe('canOpenPrivateFile with a kind that has no rule', () => {
-  it.each(['PAYMENT_QR', 'constructor', '__proto__', ''])('%j is closed to everyone', (kind) => {
+  it.each(['LATER_KIND', 'constructor', '__proto__', ''])('%j is closed to everyone', (kind) => {
     const file = { kind: kind as FileKind, ownerUserId: OWNER };
     expect(canOpenPrivateFile(admin, file)).toBe(false);
     expect(canOpenPrivateFile(owner, file)).toBe(false);

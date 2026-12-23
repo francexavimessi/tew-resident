@@ -1,14 +1,23 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, numeric, pgTable, smallint, text, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  integer,
+  numeric,
+  pgTable,
+  smallint,
+  text,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 import { timestamps } from './columns';
 import { files } from './files';
 
 /**
  * The single settings row (id = 1): dorm profile, booking, bill and notification settings.
- * Migration 0000 inserts the row with the defaults below; migration 0002 adds payment, anti-spam
- * and viewing columns. Every column has a default or is nullable, so `INSERT INTO settings (id)
- * VALUES (1)` always recreates the default row.
+ * Migration 0000 inserts the row with the defaults below; migration 0002 added the payment,
+ * anti-spam and viewing columns. Every column has a default or is nullable, so `INSERT INTO
+ * settings (id) VALUES (1)` always recreates the default row.
  */
 export const settings = pgTable(
   'settings',
@@ -45,6 +54,27 @@ export const settings = pgTable(
     // Notifications
     adminNotifyEmail: text('admin_notify_email'),
 
+    // Payment details shown to residents and verified bookers (AC-44). All NULL: not set up yet.
+    paymentAccountName: text('payment_account_name'),
+    paymentBankName: text('payment_bank_name'),
+    paymentAccountNumber: text('payment_account_number'),
+    /** Digits only: phone number (10), national or tax id (13) or e-wallet id (15). */
+    promptpayId: text('promptpay_id'),
+    paymentQrFileId: uuid('payment_qr_file_id').references(() => files.id, {
+      onDelete: 'set null',
+    }),
+
+    // Anti-spam (AC-51, AC-52)
+    requireDepositSlip: boolean('require_deposit_slip').notNull().default(false),
+    /** Per email and per IP address, in 24 hours. */
+    bookingRequestsPerDay: integer('booking_requests_per_day').notNull().default(3),
+
+    // Viewings (AC-54)
+    visitsEnabled: boolean('visits_enabled').notNull().default(false),
+    visitSlotMinutes: integer('visit_slot_minutes').notNull().default(30),
+    visitCapacityPerSlot: integer('visit_capacity_per_slot').notNull().default(2),
+    visitHorizonDays: integer('visit_horizon_days').notNull().default(14),
+
     ...timestamps(),
   },
   (t) => [
@@ -57,5 +87,11 @@ export const settings = pgTable(
     check('settings_geo_lat_ck', sql`${t.geoLat} BETWEEN -90 AND 90`),
     check('settings_geo_lng_ck', sql`${t.geoLng} BETWEEN -180 AND 180`),
     check('settings_map_url_ck', sql`${t.mapUrl} ~ '^https://'`),
+    check('settings_payment_account_number_ck', sql`${t.paymentAccountNumber} ~ '^[0-9-]{6,20}$'`),
+    check('settings_promptpay_id_ck', sql`${t.promptpayId} ~ '^(0[0-9]{9}|[0-9]{13}|[0-9]{15})$'`),
+    check('settings_booking_requests_per_day_ck', sql`${t.bookingRequestsPerDay} BETWEEN 1 AND 20`),
+    check('settings_visit_slot_minutes_ck', sql`${t.visitSlotMinutes} BETWEEN 15 AND 180`),
+    check('settings_visit_capacity_per_slot_ck', sql`${t.visitCapacityPerSlot} BETWEEN 1 AND 20`),
+    check('settings_visit_horizon_days_ck', sql`${t.visitHorizonDays} BETWEEN 1 AND 60`),
   ],
 );
