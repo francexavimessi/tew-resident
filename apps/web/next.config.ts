@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
   // have no Suspense boundary (no-JS, AC-34), so the response waits for the same data anyway.
   htmlLimitedBots: /.*/,
 
+  // forbidden() for pages that are not for this person: a real 403 (lib/auth.ts, app/forbidden.tsx).
+  // Still experimental in Next 16; e2e/auth.spec.ts checks the status.
+  experimental: { authInterrupts: true },
+
   // Pictures come from the API's pre-built /media variants (AVIF/WebP chosen by Accept), not
   // from the Next image optimizer. deviceSizes must equal MEDIA_VARIANT_WIDTHS (next.config.test).
   images: {

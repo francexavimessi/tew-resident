@@ -2,16 +2,10 @@ import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
 
-import { SiteFooter } from '@/components/layout/SiteFooter';
-import { SiteHeader } from '@/components/layout/SiteHeader';
-import { MAIN_CONTENT_ID, SkipLink } from '@/components/layout/SkipLink';
+import { SiteFrame } from '@/components/layout/SiteFrame';
 import { getSite } from '@/lib/api/server';
-import { formatAddress, lineUrl } from '@/lib/contact';
 import { publicPageRobots } from '@/lib/seo/noindex';
 import { siteUrl } from '@/lib/seo/site-url';
-
-/** Shown in the header when the dorm profile cannot be loaded (the page shows the error). */
-const FALLBACK_NAME = 'หอพัก';
 
 /**
  * Metadata shared by the public pages (AC-34, AC-35): `metadataBase` makes each page's canonical,
@@ -30,27 +24,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * Frame of the public pages: skip link, header, <main> and footer, from the dorm profile. If the
- * API is down the frame still renders with a plain name, so the page's error state shows inside
- * it (its own request for the profile fails the same way).
+ * Frame of the public pages, from the dorm profile. If the API is down the frame still renders with
+ * a plain name, so the page's error state shows inside it (its own request for the profile fails
+ * the same way). It is the same for everybody: UserMenu finds out in the browser who is signed in.
  */
 export default async function PublicLayout({ children }: { children: ReactNode }) {
-  const site = await getSite().catch(() => null);
-  const name = site?.name || FALLBACK_NAME;
-
-  return (
-    <>
-      <SkipLink />
-      <SiteHeader dormName={name} logo={site?.logo ?? null} />
-      <main id={MAIN_CONTENT_ID} tabIndex={-1} className="outline-none">
-        {children}
-      </main>
-      <SiteFooter
-        dormName={name}
-        address={site ? formatAddress(site.address) : null}
-        phone={site?.phone ?? null}
-        lineUrl={lineUrl(site?.lineId)}
-      />
-    </>
-  );
+  return <SiteFrame site={await getSite().catch(() => null)}>{children}</SiteFrame>;
 }

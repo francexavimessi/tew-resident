@@ -8,49 +8,29 @@ import {
   publicSitemapSchema,
   publicSiteSchema,
 } from '@tew-resident/shared/schemas/public';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { cache } from 'react';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 import { type RoomsFilters, roomsApiQuery } from '@/lib/rooms-search';
+import { type SessionKind, sessionCookieName } from '@/lib/session-cookies';
+
+import { readApiError } from './error';
 
 /**
  * The API as Server Components call it (plan A4/A5). The web app never reads the database: every
  * page asks the API at API_INTERNAL_URL (`http://api:4000` in compose), on every request, with no
- * cache of any kind, so a room's status is never stale (AC-5, R12). The visitor's cookie and
- * request id go along; nothing else from the browser does.
+ * cache of any kind, so a room's status is never stale (AC-5, R12). The
+ * visitor's request id goes along, and for a personal answer the one session cookie it needs;
+ * nothing else from the browser does.
  */
 
 /** Where `pnpm dev` runs the API. */
 const DEV_API_URL = 'http://127.0.0.1:4000';
 /** A hung API must not hang the page forever: the page shows its error state instead. */
 const TIMEOUT_MS = 10_000;
-const FORWARDED_HEADERS = ['cookie', 'x-request-id'] as const;
 
-/** A non-2xx answer of the API, `{ error: { code, message, fields? } }` (A4). */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  /** Thai message per query or body field, for VALIDATION. */
-  readonly fields: Readonly<Record<string, string>> | undefined;
-
-  constructor(
-    status: number,
-    code: string,
-    message: string,
-    fields?: Readonly<Record<string, string>>,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.code = code;
-    this.fields = fields;
-  }
-}
-
-export function isNotFound(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404;
-}
+export { ApiError, isNotFound } from './error';
 
 /**
  * Base URL of the API for server-side calls. Required in production: a missing setting must fail
@@ -70,34 +50,27 @@ export function apiBaseUrl(env: Record<string, string | undefined> = process.env
   return value.replace(/\/+$/, '');
 }
 
-/** The error body of the API (A4); anything else (a proxy's HTML page) is a generic error. */
-const errorBodySchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    fields: z.record(z.string(), z.string()).optional(),
-  }),
-});
-
-function readError(status: number, body: unknown): ApiError {
-  const parsed = errorBodySchema.safeParse(body);
-  if (!parsed.success) return new ApiError(status, 'INTERNAL', 'เกิดข้อผิดพลาด กรุณาลองใหม่');
-  const { code, message, fields } = parsed.data.error;
-  return new ApiError(status, code, message, fields);
+export interface ApiGetOptions {
+  /**
+   * The session a personal answer needs; its cookie then goes along. Left out, the API is asked as
+   * a stranger, which is right for everything under /api/public: what a public page shows cannot
+   * depend on who is looking.
+   */
+  session?: SessionKind;
 }
 
 /** GET `path` from the API and return its `data`, checked against the shared schema. */
 export async function apiGet<Schema extends z.ZodType>(
   path: string,
   schema: Schema,
+  { session }: ApiGetOptions = {},
 ): Promise<z.output<Schema>> {
   // Reading the request headers also marks the page as dynamic: it is rendered per request.
-  const incoming = await headers();
+  const requestId = (await headers()).get('x-request-id');
+  const cookie = session ? (await cookies()).get(sessionCookieName(session)) : undefined;
   const forwarded = new Headers({ accept: 'application/json' });
-  for (const name of FORWARDED_HEADERS) {
-    const value = incoming.get(name);
-    if (value) forwarded.set(name, value);
-  }
+  if (requestId) forwarded.set('x-request-id', requestId);
+  if (cookie) forwarded.set('cookie', `${cookie.name}=${encodeURIComponent(cookie.value)}`);
 
   const response = await fetch(`${apiBaseUrl()}${path}`, {
     headers: forwarded,
@@ -105,7 +78,7 @@ export async function apiGet<Schema extends z.ZodType>(
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) throw readError(response.status, body);
+  if (!response.ok) throw readApiError(response.status, body);
   // The cast only names the type zod cannot infer for a generic schema; parse() did the checking.
   const envelope = dataEnvelope(schema).parse(body) as { data: z.output<Schema> };
   return envelope.data;

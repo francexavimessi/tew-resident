@@ -1,6 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
 
+import {
+  checkIn,
+  checkOut,
+  type CheckedIn,
+  createAdmin,
+  type Credentials,
+  fillLogin,
+  setFirstPassword,
+  signedInClient,
+} from './support/accounts.ts';
 import { allRooms } from './support/api.ts';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -144,4 +154,57 @@ test.describe('room pages', () => {
     await page.keyboard.press('Escape');
     await expect(first).toBeFocused();
   });
+});
+
+test.describe('login and account pages', () => {
+  let admin: APIRequestContext;
+  let resident: CheckedIn;
+  let account: Credentials;
+  test.beforeAll(async () => {
+    admin = await signedInClient(createAdmin());
+    resident = await checkIn(admin, 'a11y');
+    account = await setFirstPassword(resident);
+  });
+  test.afterAll(async () => {
+    await checkOut(admin, resident);
+    await admin.dispose();
+  });
+
+  async function check(page: Page): Promise<void> {
+    expect(await seriousViolations(page), page.url()).toEqual([]);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `sideways scroll at ${page.url()}`).toBe(0);
+  }
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`have no serious or critical axe violation at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      for (const path of ['/forgot-password', '/reset-password', '/set-password#token=x']) {
+        await page.goto(path);
+        await check(page);
+      }
+      await page.getByRole('button', { name: 'บันทึกรหัสผ่าน' }).click();
+      await expect(page.getByLabel('รหัสผ่านใหม่', { exact: true })).toBeFocused();
+      await check(page);
+
+      await page.goto('/login');
+      await check(page);
+      await fillLogin(page, { ...account, password: 'wrong' });
+      await expect(page.getByRole('main').getByRole('alert')).toBeFocused();
+      await check(page);
+      await fillLogin(page, account);
+      await expect(page).toHaveURL('/resident');
+      await page.getByRole('button', { name: 'บัญชี' }).click();
+      await check(page);
+      for (const path of ['/my/account', '/change-password', '/forbidden']) {
+        await page.goto(path);
+        await check(page);
+      }
+    });
+  }
 });

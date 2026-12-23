@@ -12,6 +12,10 @@
  * that is, so a second API (:3914, SITE_INDEXABLE=true) and a second web (:3913) run beside it on
  * the same database: same build, same data, no second seed.
  *
+ * Emails go to a Mailpit of the e2e run (SMTP :3916, its API :3917): a container that
+ * start-mailpit.ts runs and removes, or the one E2E_MAILPIT_URL names (CI). start-dispatcher.ts sends
+ * them, in place of the worker (T24).
+ *
  * Set E2E_BASE_URL to test a stack that is already running (no servers are started then, and the
  * tests that change the database need E2E_DATABASE_URL to point at that stack's database).
  */
@@ -57,6 +61,22 @@ export const INDEXABLE_BASE_URL =
 export const INDEXABLE_API_URL =
   process.env.E2E_INDEXABLE_BASE_URL ||
   (EXTERNAL_BASE_URL ? undefined : `http://${HOST}:${INDEXABLE_API_PORT}`);
+
+/** Not the names and ports of the `mailpit` service in compose.yaml: that one is the developer's. */
+export const MAILPIT_CONTAINER = 'tew-resident-e2e-mailpit';
+export const MAILPIT_SMTP_PORT = portFromEnv('E2E_MAILPIT_SMTP_PORT', 3916);
+export const MAILPIT_HTTP_PORT = portFromEnv('E2E_MAILPIT_HTTP_PORT', 3917);
+
+/** A Mailpit that already runs, e.g. http://127.0.0.1:8025. No container is started then. */
+export const EXTERNAL_MAILPIT_URL = process.env.E2E_MAILPIT_URL || undefined;
+export const MAILPIT_URL = EXTERNAL_MAILPIT_URL ?? `http://${HOST}:${MAILPIT_HTTP_PORT}`;
+
+/** Where it takes emails: port 1025 of the same host for a given one, unless E2E_SMTP_URL says. */
+export const SMTP_URL =
+  process.env.E2E_SMTP_URL ||
+  (EXTERNAL_MAILPIT_URL
+    ? `smtp://${new URL(EXTERNAL_MAILPIT_URL).hostname}:1025`
+    : `smtp://${HOST}:${MAILPIT_SMTP_PORT}`);
 
 /** Pictures of the e2e database, emptied at the start of every run. */
 export const UPLOADS_DIR =

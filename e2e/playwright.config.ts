@@ -6,9 +6,11 @@ import {
   API_PORT,
   BASE_URL,
   EXTERNAL_BASE_URL,
+  EXTERNAL_MAILPIT_URL,
   HOST,
   INDEXABLE_API_PORT,
   INDEXABLE_WEB_PORT,
+  MAILPIT_URL,
   PROXY_PORT,
   REPO_ROOT,
   WEB_PORT,
@@ -48,6 +50,21 @@ export default defineConfig({
   webServer: EXTERNAL_BASE_URL
     ? undefined
     : [
+        ...(EXTERNAL_MAILPIT_URL
+          ? []
+          : [
+              {
+                name: 'mailpit',
+                command: 'node e2e/support/start-mailpit.ts',
+                cwd: REPO_ROOT,
+                url: `${MAILPIT_URL}/readyz`,
+                // The first run on a machine downloads the image.
+                timeout: 180_000,
+                reuseExistingServer: false,
+                // Time to remove the container; the default is SIGKILL.
+                gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
+              },
+            ]),
         {
           name: 'api',
           command: 'node e2e/support/start-api.ts',
@@ -59,6 +76,15 @@ export default defineConfig({
           env: { E2E_DATABASE_URL: e2eDatabaseUrl() },
           stdout: 'pipe',
           stderr: 'pipe',
+        },
+        {
+          // Until the worker does it (T24): the production API sends nothing itself.
+          name: 'dispatcher',
+          command: 'apps/api/node_modules/.bin/tsx e2e/support/start-dispatcher.ts',
+          cwd: REPO_ROOT,
+          wait: { stdout: /e2e dispatcher is running/ },
+          timeout: 30_000,
+          gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },
         },
         {
           name: 'web',

@@ -11,10 +11,18 @@ import {
   isNotFound,
 } from './server';
 
-const incoming = vi.hoisted(() => ({ headers: new Headers() }));
+const incoming = vi.hoisted(() => ({ headers: new Headers(), cookies: new Map<string, string>() }));
 
 vi.mock('next/headers', () => ({
   headers: vi.fn(() => Promise.resolve(incoming.headers)),
+  cookies: vi.fn(() =>
+    Promise.resolve({
+      get: (name: string) => {
+        const value = incoming.cookies.get(name);
+        return value === undefined ? undefined : { name, value };
+      },
+    }),
+  ),
 }));
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -39,6 +47,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   vi.stubEnv('API_INTERNAL_URL', 'http://api.internal:4000/');
   incoming.headers = new Headers();
+  incoming.cookies = new Map();
 });
 
 afterEach(() => {
@@ -59,23 +68,40 @@ describe('apiGet', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("passes the visitor's cookie and request id on, and nothing else", async () => {
+  it('passes on the request id, and no cookie: what everyone sees needs none', async () => {
     incoming.headers = new Headers({
-      cookie: 'a=1',
       'x-request-id': 'req-42',
       authorization: 'Bearer x',
       'user-agent': 'test',
     });
+    incoming.cookies = new Map([['tr_session', 'account-token']]);
     fetchMock.mockResolvedValue(jsonResponse(200, { data: TYPES }));
 
     await apiGet('/api/public/room-types', publicRoomTypesSchema);
 
     const sent = new Headers(lastRequest().init.headers);
-    expect(sent.get('cookie')).toBe('a=1');
-    expect(sent.get('x-request-id')).toBe('req-42');
-    expect(sent.get('authorization')).toBeNull();
-    expect(sent.get('user-agent')).toBeNull();
-    expect(sent.get('accept')).toBe('application/json');
+    expect(Object.fromEntries(sent)).toEqual({
+      accept: 'application/json',
+      'x-request-id': 'req-42',
+    });
+  });
+
+  it('passes on the one session cookie a personal request names, and no other', async () => {
+    vi.stubEnv('PUBLIC_SITE_URL', 'https://dorm.example.com');
+    incoming.cookies = new Map([
+      ['__Host-tr_session', 'account-token'],
+      ['tr_session', 'planted'],
+      ['__Host-tr_booker', 'booker-token'],
+      ['_ga', 'x'],
+    ]);
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, { data: TYPES })));
+    const sentCookie = () => new Headers(lastRequest().init.headers).get('cookie');
+
+    await apiGet('/api/x', publicRoomTypesSchema, { session: 'account' });
+    expect(sentCookie()).toBe('__Host-tr_session=account-token');
+    expect(lastRequest().init.cache).toBe('no-store');
+    await apiGet('/api/x', publicRoomTypesSchema, { session: 'booker' });
+    expect(sentCookie()).toBe('__Host-tr_booker=booker-token');
   });
 
   it('returns `data`, checked against the shared contract', async () => {

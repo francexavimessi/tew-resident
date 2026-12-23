@@ -61,4 +61,12 @@ describe('auth request schemas', () => {
   ])('profile refuses %j', (input) => {
     expect(profileUpdateSchema.safeParse(input).success).toBe(false);
   });
+
+  it('says in Thai what is wrong with a phone number', () => {
+    const { error } = profileUpdateSchema.safeParse({ phone: '1234' });
+    expect(error?.issues[0]).toMatchObject({
+      path: ['phone'],
+      message: 'กรุณากรอกเบอร์มือถือ 10 หลัก เช่น 0812345678',
+    });
+  });
 });

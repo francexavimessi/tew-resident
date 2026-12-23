@@ -1,19 +1,11 @@
 'use client';
 
 import type { RoomsView } from '@tew-resident/shared/rooms-view';
-import { CircleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import {
-  type FormEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useTransition,
-} from 'react';
+import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useTransition } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { FieldError } from '@/components/ui/field';
 import type { PublicRoomType } from '@/lib/api/public-types';
 import { ROOMS_FILTER_KEYS, type RoomsFilters, roomsHref } from '@/lib/rooms-search';
 import { cn } from '@/lib/utils';
@@ -33,15 +25,6 @@ export interface RoomFiltersProps {
 
 const controlClass =
   'h-11 w-full min-w-0 rounded-xl border border-control-border bg-surface px-3 text-[15px] text-ink aria-invalid:border-2 aria-invalid:border-cta';
-
-function FieldError({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <p id={id} className="mt-1 flex items-start gap-1 text-xs font-semibold text-ink">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-cta" />
-      <span>{children}</span>
-    </p>
-  );
-}
 
 /** Puts `filters` into the controls. The floor and the view are hidden fields React keeps right. */
 function fillForm(form: HTMLFormElement, filters: RoomsFilters): void {

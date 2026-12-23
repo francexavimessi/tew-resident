@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { emailSchema } from '../email';
 import { phoneSchema } from '../phone';
 import { ROOM_NUMBER_PATTERN } from '../room-numbering';
+import { clearable } from './fields';
 
 /** Contract of `/api/auth/*` and `/api/me/*` (plan A4), and the rules their forms check too. */
 
@@ -71,10 +72,7 @@ export const profileUpdateSchema = z
   .object({
     fullName: fullNameSchema.optional(),
     /** Null or empty removes the number. */
-    phone: z
-      .union([z.literal('').transform(() => null), phoneSchema])
-      .nullable()
-      .optional(),
+    phone: clearable(phoneSchema).optional(),
   })
   .refine(({ fullName, phone }) => fullName !== undefined || phone !== undefined, {
     message: 'ไม่มีข้อมูลที่จะบันทึก',

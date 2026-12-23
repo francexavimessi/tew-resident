@@ -1,16 +1,21 @@
 import Image from 'next/image';
 import Link from 'next/link';
 
+import type { Person } from '@/lib/account-menu';
 import type { MediaRef } from '@/lib/api/public-types';
+
+import { UserMenu } from './UserMenu';
 
 export interface SiteHeaderProps {
   /** Dorm name from the site profile */
   dormName: string;
   logo?: MediaRef | null;
+  /** See UserMenu. */
+  person?: Person | undefined;
 }
 
-/** Public header: logo and dorm name (home link) and a link to the available rooms. */
-export function SiteHeader({ dormName, logo }: SiteHeaderProps) {
+/** Header: logo and dorm name (home link), a link to the available rooms, and the user menu. */
+export function SiteHeader({ dormName, logo, person }: SiteHeaderProps) {
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2">
@@ -36,13 +41,14 @@ export function SiteHeader({ dormName, logo }: SiteHeaderProps) {
             {dormName}
           </span>
         </Link>
-        <nav aria-label="เมนูหลัก" className="shrink-0">
+        <nav aria-label="เมนูหลัก" className="flex shrink-0 items-center">
           <Link
             href="/rooms"
             className="inline-flex h-11 items-center rounded-lg px-2 text-sm font-semibold text-primary hover:text-primary-hover"
           >
             ห้องว่าง
           </Link>
+          <UserMenu person={person} />
         </nav>
       </div>
     </header>
