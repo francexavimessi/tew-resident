@@ -36,10 +36,11 @@ describe('/privacy (draft until Q9 is answered)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('หอพักตัวอย่างฟ้าใส');
   });
 
-  it('says what is collected now (no forms) and what online booking will collect', async () => {
+  it('says what the forms collect, and what stays in the browser', async () => {
     render(await PrivacyPage());
     const collected = section('ข้อมูลที่เราเก็บ');
-    expect(collected).toHaveTextContent('ยังไม่มีแบบฟอร์ม');
+    expect(collected).toHaveTextContent('จองห้องหรือค้นหาการจอง');
+    expect(collected).toHaveTextContent('ไม่เกิน 2 ชั่วโมง');
     for (const item of ['ชื่อ', 'เบอร์โทรศัพท์', 'อีเมล', 'สลิปการโอนเงิน']) {
       expect(collected).toHaveTextContent(item);
     }

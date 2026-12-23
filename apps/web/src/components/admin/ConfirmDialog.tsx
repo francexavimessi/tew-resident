@@ -15,6 +15,8 @@ export interface ConfirmDialogProps {
   children: ReactNode;
   /** The action itself, e.g. "กู้คืน", never just "ตกลง". */
   confirmLabel: string;
+  /** "ยกเลิก" says the opposite when the action itself cancels something. */
+  closeLabel?: string;
   /** Closes the dialog itself when it has worked; what it throws is shown, and the dialog stays. */
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -36,6 +38,7 @@ export function ConfirmStep({
   title,
   children,
   confirmLabel,
+  closeLabel = 'ยกเลิก',
   onConfirm,
   onClose,
   explain,
@@ -73,7 +76,7 @@ export function ConfirmStep({
       )}
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="secondary" onClick={onClose}>
-          ยกเลิก
+          {closeLabel}
         </Button>
         <Button
           type="button"

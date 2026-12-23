@@ -29,7 +29,7 @@ describe('/login', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('เข้าสู่ระบบ');
     expect(screen.getByText('บัญชีผู้อาศัยสร้างให้ตอนเข้าพัก — จองหรือนัดดูห้องได้โดยไม่ต้องมีบัญชี')).toBeVisible();
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(
-      expect.arrayContaining(['/forgot-password', '/rooms']),
+      expect.arrayContaining(['/forgot-password', '/my/bookings', '/rooms']),
     );
     expect(screen.queryByText(/สมัคร/)).toBeNull();
   });

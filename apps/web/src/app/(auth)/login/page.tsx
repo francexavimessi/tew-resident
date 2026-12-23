@@ -39,8 +39,10 @@ export default async function LoginPage({
       </p>
       <div className="mt-5 space-y-1 border-t border-line pt-4 text-sm text-ink-muted">
         <p>บัญชีผู้อาศัยสร้างให้ตอนเข้าพัก — จองหรือนัดดูห้องได้โดยไม่ต้องมีบัญชี</p>
-        {/* T29 adds the link to /my/bookings next to this one, once that page exists. */}
-        <p>
+        <p className="flex flex-wrap gap-x-4">
+          <Link href="/my/bookings" className={linkClass}>
+            การจองของฉัน
+          </Link>
           <Link href="/rooms" className={linkClass}>
             ดูห้องว่าง
           </Link>

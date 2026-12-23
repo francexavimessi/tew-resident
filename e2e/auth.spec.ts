@@ -145,11 +145,12 @@ test('a guest is asked to log in, and comes back to the page (AC-8)', async ({ p
 test('guests are not sent to the login page where no account is needed (AC-8)', async ({
   request,
 }) => {
-  for (const open of ['/my/bookings', '/visit', '/verify', '/rooms', '/privacy']) {
+  for (const open of ['/my/bookings', '/verify', '/rooms', '/privacy']) {
     const response = await request.get(open, { maxRedirects: 0 });
-    // 404 until T29 and T30 build the first three.
-    expect([200, 404], open).toContain(response.status());
+    expect(response.status(), open).toBe(200);
   }
+  // 404 until T30 builds it.
+  expect([200, 404]).toContain((await request.get('/visit', { maxRedirects: 0 })).status());
 });
 
 test('a cookie without a session is not a login, and does not loop', async ({ page, context }) => {
@@ -353,15 +354,44 @@ test('what was typed before JavaScript ran is kept, and sent', async ({ page }) 
   await expect(page).toHaveURL('/admin');
 });
 
+const FLIGHT_SCRIPT = /<script[^>]*>self\.__next_f\.push\((\[1,"(?:[^"\\]|\\.)*"\])\)<\/script>/g;
+/** Ids of the response itself, such as the request id, may differ. */
+const withoutIds = (text: string) => text.replace(/[A-Za-z0-9_-]{20,24}/g, '');
+
+/**
+ * A page as its HTML and the rows of its flight data. React streams the rows in the order in which
+ * they are ready, so they are sorted. A row is `id:…` up to a line end, or `id:T<bytes in hex>,…`
+ * for a long text, which has no line end after it. One script may hold a part of a row.
+ */
+function pageParts(document: string): { html: string; rows: string[] } {
+  const chunks = [...document.matchAll(FLIGHT_SCRIPT)].map(
+    ([, args]) => (JSON.parse(args!) as [number, string])[1],
+  );
+  const data = Buffer.from(chunks.join(''));
+  const rows: string[] = [];
+  for (let start = 0; start < data.length;) {
+    const head = /^[0-9a-f]*:(?:T([0-9a-f]+),)?/.exec(data.toString('latin1', start, start + 40));
+    if (!head) throw new Error(`not a flight row: ${data.toString('utf8', start, start + 80)}`);
+    const lineEnd = data.indexOf('\n', start);
+    const end = head[1]
+      ? start + head[0].length + parseInt(head[1], 16)
+      : lineEnd === -1
+        ? data.length
+        : lineEnd + 1;
+    rows.push(withoutIds(data.toString('utf8', start, end)));
+    start = end;
+  }
+  return { html: withoutIds(document.replace(FLIGHT_SCRIPT, '')), rows: rows.sort() };
+}
+
 test('a public page is the same HTML for everybody; the menu comes afterwards, without a shift', async ({
   page,
 }) => {
-  /** Ids of the response itself, such as the request id, may differ. */
-  const html = async () => {
-    const response = await page.request.get('/rooms');
-    return (await response.text()).replace(/[A-Za-z0-9_-]{20,24}/g, '');
-  };
-  const asGuest = await html();
+  const parts = async () => pageParts(await (await page.request.get('/rooms')).text());
+  const asGuest = await parts();
+  // The comparison below must have something to compare.
+  expect(asGuest.html).toContain('</html>');
+  expect(asGuest.rows.length).toBeGreaterThan(10);
   const calls: string[] = [];
   page.on('request', (request) => {
     if (request.url().includes('/api/auth/')) calls.push(request.url());
@@ -376,7 +406,9 @@ test('a public page is the same HTML for everybody; the menu comes afterwards, w
   await link.click();
   await fillLogin(page, adminAccount);
   await expect(page).toHaveURL('/admin');
-  expect(await html()).toBe(asGuest);
+  const asAdmin = await parts();
+  expect(asAdmin.html).toBe(asGuest.html);
+  expect(asAdmin.rows).toEqual(asGuest.rows);
 
   await page.goto('/rooms');
   await expect(menu(page)).toBeVisible();

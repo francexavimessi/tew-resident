@@ -43,6 +43,17 @@ beforeEach(() => {
 });
 
 describe('/rooms/[roomNumber]', () => {
+  it('does not call booking free once the dorm wants a deposit slip (AC-52, G20)', async () => {
+    const { container, unmount } = await renderRoom();
+    expect(container).toHaveTextContent('จองฟรี ยังไม่ต้องโอนเงิน');
+    unmount();
+    api.getSite.mockResolvedValue(
+      makeSite({ features: { requireDepositSlip: true, visitsEnabled: false } }),
+    );
+    const { container: strict } = await renderRoom();
+    expect(strict).not.toHaveTextContent('จองฟรี ยังไม่ต้องโอนเงิน');
+  });
+
   it('shows pictures, size, amenities, rent, deposit and status (AC-3)', async () => {
     await renderRoom();
     expect(api.getRoom).toHaveBeenCalledWith('301');

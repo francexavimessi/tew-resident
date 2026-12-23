@@ -62,7 +62,7 @@ test.describe('room page on a 1440px screen', () => {
 
     await book.click();
     await expect(page).toHaveURL(new RegExp(`/rooms/${room.number}/book$`));
-    await expect(page.getByText('เปิดจองออนไลน์เร็ว ๆ นี้')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'อีเมล' })).toBeVisible();
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   });
 

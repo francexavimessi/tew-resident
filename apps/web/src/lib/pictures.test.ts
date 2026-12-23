@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { makePicture } from '@/test/admin-fixtures';
 
-import { pictureProblem } from './pictures';
+import { pictureProblem, slipProblem } from './pictures';
 
 const text = (value: string) => [...new TextEncoder().encode(value)];
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
@@ -59,5 +59,24 @@ describe('pictureProblem', () => {
       throw new DOMException('gone', 'NotReadableError');
     });
     expect(await pictureProblem(gone)).toMatch(/เปิดไฟล์/);
+  });
+});
+
+describe('slipProblem', () => {
+  const PDF = makePicture('slip.pdf', text('%PDF-1.7 abc'));
+
+  it('accepts a PDF, which a picture field does not', async () => {
+    expect(await slipProblem(PDF)).toBeNull();
+    expect(await pictureProblem(PDF)).toMatch(/ใช้ได้เฉพาะรูป/);
+  });
+
+  it('accepts pictures, by their content', async () => {
+    expect(await slipProblem(makePicture())).toBeNull();
+    expect(await slipProblem(makePicture('a.pdf', text('GIF89a......')))).toMatch(/หรือไฟล์ PDF/);
+  });
+
+  it('has the same limit of 5 MB', async () => {
+    expect(await slipProblem(sized(MAX_UPLOAD_BYTES))).toBeNull();
+    expect(await slipProblem(sized(MAX_UPLOAD_BYTES + 1))).toMatch(/5\.1 MB/);
   });
 });

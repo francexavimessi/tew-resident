@@ -29,6 +29,19 @@ export function telHref(phone: string | null | undefined): string | null {
   return /\d/.test(digits) ? `tel:${digits}` : null;
 }
 
+/** How to reach the dorm, for ContactButtons in Client Components. */
+export interface DormContact {
+  phone: string | null;
+  lineUrl: string | null;
+  lineId: string | null;
+}
+
+export const dormContact = (site: PublicSite | null): DormContact => ({
+  phone: site?.phone ?? null,
+  lineUrl: lineUrl(site?.lineId),
+  lineId: site?.lineId ?? null,
+});
+
 const km = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 1 });
 
 /** Walking distance as people say it: "350 ม.", "1.2 กม.". */

@@ -1,10 +1,13 @@
 import { ApiError } from './error';
 
+/** 5xx answers that promise that nothing was done. */
+const NOTHING_DONE = ['SERVER_BUSY', 'CAPTCHA_UNAVAILABLE'];
+
 /** Whether the change may have been made in spite of the error: no answer, or not a clear one. */
 export function isUnclear(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
   const { status, code } = error;
-  return code !== 'SERVER_BUSY' && (status < 400 || status >= 500);
+  return !NOTHING_DONE.includes(code) && (status < 400 || status >= 500);
 }
 
 /**

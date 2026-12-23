@@ -8,10 +8,22 @@ import {
   createAdmin,
   type Credentials,
   fillLogin,
+  newEmail,
   setFirstPassword,
   signedInClient,
 } from './support/accounts.ts';
 import { allRooms } from './support/api.ts';
+import {
+  cancelGuestBookings,
+  codeField,
+  codeFor,
+  enterCode,
+  fillBooking,
+  forgetRequests,
+  freeRooms,
+  heading,
+  sendBooking,
+} from './support/bookings.ts';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -134,12 +146,12 @@ test.describe('room pages', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('the booking placeholder and the 404 page have no serious or critical axe violation', async ({
+  test('the pages of a taken room and of no room have no serious or critical axe violation', async ({
     page,
     request,
   }) => {
-    const room = (await allRooms(request))[0];
-    if (!room) throw new Error('the seeded dorm has no rooms');
+    const room = (await allRooms(request)).find((r) => r.status !== 'AVAILABLE');
+    if (!room) throw new Error('the seeded dorm has no taken room');
     for (const path of [`/rooms/${room.number}/book`, '/rooms/9999', '/no-such-page']) {
       await page.goto(path);
       expect(await seriousViolations(page), path).toEqual([]);
@@ -204,6 +216,66 @@ test.describe('login and account pages', () => {
       await check(page);
       for (const path of ['/my/account', '/change-password', '/forbidden']) {
         await page.goto(path);
+        await check(page);
+      }
+    });
+  }
+});
+
+test.describe('booking without an account', () => {
+  let admin: APIRequestContext;
+  test.beforeAll(async () => {
+    admin = await signedInClient(createAdmin());
+  });
+  test.beforeEach(forgetRequests);
+  test.afterEach(() => cancelGuestBookings(admin));
+  test.afterAll(() => admin.dispose());
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`has no serious or critical axe violation at ${viewport.width}px`, async ({
+      page,
+      request,
+    }) => {
+      test.slow();
+      await page.setViewportSize(viewport);
+      const [room] = await freeRooms(request, 1);
+      if (!room) throw new Error('unreachable');
+      const email = newEmail('a11y-guest');
+      await page.goto(`/rooms/${room.number}/book`);
+      const submit = page.getByRole('button', { name: 'ส่งคำขอจอง' });
+      await expect(submit).toBeEnabled({ timeout: 20_000 });
+      await check(page);
+      await submit.click();
+      await expect(page.getByLabel('ชื่อ-นามสกุล')).toBeFocused();
+      await check(page);
+
+      await fillBooking(page, room.number, email);
+      await sendBooking(page);
+      await expect(heading(page, 'กรอกรหัสจากอีเมล')).toBeFocused();
+      await check(page);
+      const code = await codeFor(email);
+      await enterCode(page, code === '000000' ? '111111' : '000000');
+      await expect(codeField(page)).toBeFocused();
+      await check(page);
+      await enterCode(page, code);
+      await expect(heading(page, /ส่งคำขอจองห้อง/)).toBeFocused();
+      await check(page);
+
+      await page.goto('/my/bookings');
+      await expect(heading(page, `จองห้อง ${room.number}`)).toBeVisible();
+      await check(page);
+      await page.getByRole('button', { name: /^ยกเลิกการจอง/ }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await check(page);
+
+      await page.context().clearCookies();
+      for (const path of ['/my/bookings', '/verify', '/verify#token=x', '/my/bookings#m=x']) {
+        await page.goto('about:blank');
+        await page.goto(path);
+        await expect(page.getByRole('main').getByText(/^กำลัง(ยืนยัน|เปิด)/)).toHaveCount(0);
         await check(page);
       }
     });

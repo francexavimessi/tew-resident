@@ -21,8 +21,13 @@ const api = `http://${HOST}:${API_PORT}`;
 const web = `http://${HOST}:${WEB_PORT}`;
 const indexableApi = `http://${HOST}:${INDEXABLE_API_PORT}`;
 const indexableWeb = `http://${HOST}:${INDEXABLE_WEB_PORT}`;
-/** Where the standalone server.js listens. */
-const webAddress = (port: number) => ({ HOSTNAME: HOST, PORT: String(port) });
+/** The standalone server.js: where it listens, and Turnstile's site key that always passes. */
+const webEnvironment = (port: number) => ({
+  HOSTNAME: HOST,
+  PORT: String(port),
+  TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
+  ALLOW_TEST_CAPTCHA: 'true',
+});
 
 /**
  * End-to-end tests of the production builds (plan T8): `pnpm test:e2e` builds the API and the web
@@ -94,7 +99,7 @@ export default defineConfig({
           timeout: 60_000,
           reuseExistingServer: false,
           // The browser's origin: the proxy, as Caddy's domain in production.
-          env: { ...webAddress(WEB_PORT), API_INTERNAL_URL: api, PUBLIC_SITE_URL: BASE_URL },
+          env: { ...webEnvironment(WEB_PORT), API_INTERNAL_URL: api, PUBLIC_SITE_URL: BASE_URL },
           stderr: 'pipe',
         },
         // The indexable twin for seo.spec.ts (SITE_INDEXABLE=true): the same builds on the database
@@ -117,7 +122,7 @@ export default defineConfig({
           timeout: 60_000,
           reuseExistingServer: false,
           env: {
-            ...webAddress(INDEXABLE_WEB_PORT),
+            ...webEnvironment(INDEXABLE_WEB_PORT),
             API_INTERNAL_URL: indexableApi,
             PUBLIC_SITE_URL: indexableWeb,
           },

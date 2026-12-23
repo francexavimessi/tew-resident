@@ -1,9 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from './error';
-import { sendOnce } from './send-once';
+import { isUnclear, sendOnce } from './send-once';
 
 const network = () => new ApiError(0, 'NETWORK', 'x');
+
+describe('isUnclear', () => {
+  it.each(['SERVER_BUSY', 'CAPTCHA_UNAVAILABLE'])('is false for %s: nothing was done', (code) => {
+    expect(isUnclear(new ApiError(503, code, 'x'))).toBe(false);
+  });
+  it('is true without an answer', () => {
+    expect(isUnclear(network())).toBe(true);
+  });
+});
 
 describe('sendOnce', () => {
   it('returns the answer, without reading anything again', async () => {

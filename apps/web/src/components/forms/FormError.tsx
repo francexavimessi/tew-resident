@@ -4,11 +4,7 @@ import { CircleAlert } from 'lucide-react';
 
 import type { ApiError } from '@/lib/api/error';
 import { changePasswordHref, loginHref } from '@/lib/safe-next';
-
-function waitText(seconds: number): string {
-  const amount = seconds < 60 ? `${Math.ceil(seconds)} วินาที` : `${Math.ceil(seconds / 60)} นาที`;
-  return `ลองใหม่ได้ในอีกประมาณ ${amount}`;
-}
+import { waitText } from '@/lib/wait-text';
 
 const here = () => window.location.pathname + window.location.search;
 
@@ -50,7 +46,9 @@ export function FormError({ error, isLogin = false }: FormErrorProps) {
       <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-cta" />
       <div>
         <p className="font-semibold">{way?.message ?? error.message}</p>
-        {error.retryAfter === undefined ? null : <p>{waitText(error.retryAfter)}</p>}
+        {error.retryAfter === undefined ? null : (
+          <p>ลองใหม่ได้ในอีกประมาณ {waitText(error.retryAfter)}</p>
+        )}
         {way ? (
           <a href={way.href} className="font-semibold text-primary underline underline-offset-4">
             {way.label}

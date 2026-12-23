@@ -9,7 +9,7 @@ export function roomHref(roomNumber: string): string {
   return `/rooms/${encodeURIComponent(roomNumber)}`;
 }
 
-/** The booking page of a room (P1: a placeholder, T9; P2: the booking form, T29). */
+/** The booking form of a room. */
 export function bookHref(roomNumber: string): string {
   return `${roomHref(roomNumber)}/book`;
 }

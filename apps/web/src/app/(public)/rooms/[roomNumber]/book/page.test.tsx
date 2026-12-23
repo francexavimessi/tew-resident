@@ -1,18 +1,26 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as ServerApi from '@/lib/api/server';
+import { fakeTurnstile } from '@/test/fake-turnstile';
 import { makeRoomDetail } from '@/test/room-detail-fixtures';
+import { makeRoom } from '@/test/room-fixtures';
 import { makeSite } from '@/test/site-fixtures';
 
 import BookPage, { generateMetadata } from './page';
 
-const api = vi.hoisted(() => ({ getRoom: vi.fn(), getSite: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getRoom: vi.fn(),
+  getSite: vi.fn(),
+  getRoomSuggestions: vi.fn(),
+}));
 vi.mock('@/lib/api/server', async (importOriginal) => {
   const actual = await importOriginal<typeof ServerApi>();
   return { ...actual, ...api };
 });
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
@@ -22,27 +30,51 @@ const { ApiError } = await import('@/lib/api/server');
 const params = (roomNumber = '301') => ({ params: Promise.resolve({ roomNumber }) });
 
 beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  fakeTurnstile();
   api.getRoom.mockReset().mockResolvedValue(makeRoomDetail());
   api.getSite.mockReset().mockResolvedValue(makeSite());
+  api.getRoomSuggestions.mockReset().mockResolvedValue([makeRoom({ number: '302' })]);
+});
+afterEach(() => {
+  delete window.turnstile;
 });
 
-describe('/rooms/[roomNumber]/book (P1 placeholder)', () => {
-  it('says online booking is coming soon and how to book now', async () => {
+describe('/rooms/[roomNumber]/book', () => {
+  it('has the form in the HTML of the server, with the costs of the move', async () => {
+    const html = renderToString(await BookPage(params()));
+    expect(html).toContain('จองห้อง 301');
+    expect(html).toContain('name="contactEmail"');
+    expect(html).toContain('14,000');
+    expect(html).toContain('จองฟรี ยังไม่ต้องโอนเงิน');
+  });
+
+  it('asks for a slip, and does not call it free, once the dorm wants one (AC-52)', async () => {
+    api.getSite.mockResolvedValue(
+      makeSite({ features: { requireDepositSlip: true, visitsEnabled: false } }),
+    );
+    const { container } = render(await BookPage(params()));
+    expect(container).not.toHaveTextContent('ยังไม่ต้องโอนเงิน');
+    expect(container).toHaveTextContent('ต้องแนบสลิปมัดจำ');
+  });
+
+  it('offers free rooms instead of a form for a room that is not free', async () => {
+    api.getRoom.mockResolvedValue(makeRoomDetail({ status: 'RESERVED' }));
     render(await BookPage(params()));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('จองห้อง 301');
-    expect(screen.getByText('เปิดจองออนไลน์เร็ว ๆ นี้')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'โทร 020000000' })).toHaveAttribute(
+    expect(screen.queryByLabelText('อีเมล')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /302/ })).toHaveAttribute('href', '/rooms/302/book');
+    expect(screen.getByRole('link', { name: 'ดูการจองของฉัน' })).toHaveAttribute(
       'href',
-      'tel:020000000',
+      '/my/bookings',
     );
-    expect(screen.getByRole('link', { name: /^LINE/ })).toHaveAttribute(
-      'href',
-      'https://line.me/R/ti/p/%40example-dorm',
-    );
-    expect(screen.getByRole('link', { name: 'กลับไปที่ห้อง 301' })).toHaveAttribute(
-      'href',
-      '/rooms/301',
-    );
+  });
+
+  it('works when neither the profile nor the suggestions can be loaded', async () => {
+    api.getSite.mockRejectedValue(new Error('down'));
+    api.getRoomSuggestions.mockRejectedValue(new Error('down'));
+    render(await BookPage(params()));
+    expect(screen.getByLabelText('อีเมล')).toBeVisible();
   });
 
   it('is kept out of search engines', async () => {
@@ -57,7 +89,6 @@ describe('/rooms/[roomNumber]/book (P1 placeholder)', () => {
       title: 'จองห้อง A101',
       alternates: { canonical: '/rooms/A101/book' },
     });
-
     const { container } = render(await BookPage(params('a101')));
     expect(screen.getByRole('link', { name: 'กลับไปที่ห้อง A101' })).toHaveAttribute(
       'href',

@@ -117,7 +117,10 @@ export default async function RoomPage({ params }: Params) {
                   เงินประกัน {formatBaht(room.depositSatang)}
                 </p>
               </div>
-              <ReassuranceStrip lineUrl={line} />
+              <ReassuranceStrip
+                lineUrl={line}
+                requireDepositSlip={site?.features.requireDepositSlip ?? false}
+              />
               <MoveInCost cost={room.moveInCost} />
               <UtilityRates rates={room.rates} />
               <RoomActions
