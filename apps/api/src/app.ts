@@ -25,6 +25,7 @@ import { createLogger } from './log';
 import type { Mailer } from './mail/mailer';
 import { authRoutes } from './modules/auth/routes';
 import { bookerRoutes } from './modules/booker/routes';
+import { confirmBooking } from './modules/bookings/confirm';
 import { catalogRoutes } from './modules/catalog/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
 import { resolveSessions } from './modules/files/access';
@@ -75,8 +76,8 @@ export interface BuildAppOptions {
   /** Tests pass a fake. Default: Cloudflare Turnstile with TURNSTILE_SECRET_KEY. */
   captcha?: CaptchaVerifier;
   /**
-   * What a proven email does for bookings and visits. Tests pass their own; T21 and T23 add the
-   * real ones as the default below.
+   * What a proven email does for bookings and visits. Tests pass their own; the default is the
+   * real one of each (T23 adds the one for visits).
    */
   verificationHandlers?: VerificationHandlers;
   /** Test hooks for /api/health: a different ping or time limit. */
@@ -159,7 +160,7 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       db,
       hmacKey: env.AUTH_HMAC_KEY,
       mailHourlyCap: env.MAIL_HOURLY_CAP,
-      handlers: options.verificationHandlers ?? {},
+      handlers: { BOOKING: confirmBooking, ...options.verificationHandlers },
       log: app.log,
     });
     void app.register(authPlugin, { db });

@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
-import { createDb, type Queryable } from '../../src/db/client';
+import { createDb, type Queryable, queryAll } from '../../src/db/client';
 import { catchPgError, useTestDb } from '../db';
 import { startPostgresRelay } from '../relay';
 
@@ -164,5 +164,29 @@ describe('connections after a transaction', () => {
     } finally {
       await connection.close();
     }
+  });
+});
+
+describe('queryAll', () => {
+  it('runs one query at a time in a transaction, and all at once on the pool', async () => {
+    let running = 0;
+    let most = 0;
+    const query = (value: number) => async (db: Queryable) => {
+      running += 1;
+      most = Math.max(most, running);
+      const { rows } = await db.execute<{ value: number }>(sql`SELECT ${value}::int AS value`);
+      running -= 1;
+      return rows[0]?.value;
+    };
+    const both = (db: Queryable) =>
+      queryAll(
+        db,
+        () => query(1)(db),
+        () => query(2)(db),
+      );
+    expect(await t.db.transaction(both)).toEqual([1, 2]);
+    expect(most).toBe(1);
+    expect(await both(t.db)).toEqual([1, 2]);
+    expect(most).toBe(2);
   });
 });

@@ -1,4 +1,5 @@
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { PgTransaction } from 'drizzle-orm/pg-core';
 import pg from 'pg';
 
 import * as schema from './schema';
@@ -10,6 +11,22 @@ export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 /** Anything that runs queries: the database or an open transaction. */
 export type Queryable = Database | Transaction;
+
+/**
+ * The results of independent queries: all at once on the pool, one after the other in a transaction,
+ * whose one connection takes one query at a time (pg 9 will refuse a second).
+ */
+export async function queryAll<Results extends unknown[]>(
+  db: Queryable,
+  ...queries: { [Index in keyof Results]: () => PromiseLike<Results[Index]> }
+): Promise<Results> {
+  if (!(db instanceof PgTransaction)) {
+    return (await Promise.all(queries.map((query) => query()))) as Results;
+  }
+  const results: unknown[] = [];
+  for (const query of queries) results.push(await query());
+  return results as Results;
+}
 
 export interface DbConnection {
   db: Database;

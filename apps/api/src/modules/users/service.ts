@@ -9,6 +9,7 @@ import { and, asc, eq, ilike, isNotNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { Database, Queryable, Transaction } from '../../db/client';
 import { isPgError, PG_ERROR } from '../../db/errors';
+import { lockActingAdmin } from '../../db/lock-order';
 import { rooms, tenancies, users } from '../../db/schema';
 import { DomainError, orNotFound } from '../../http/errors';
 import { createRateKeys } from '../../security/rate-limit';
@@ -22,7 +23,8 @@ import { revokeUserSessions, type SessionUser } from '../auth/session';
  * Accounts, as an admin manages them (AC-33). Residents get theirs at check-in (T21).
  *
  *  - A new email, a closed account and a reset password end the person's sessions and emailed links
- *    in the same transaction, which locks the account first, as every login does.
+ *    in the same transaction, which locks the account first, as every login does (before it only
+ *    admins, see db/lock-order.ts).
  *  - Admins cannot close or reset their own account. With a new email for themselves they stay
  *    signed in here and are signed out elsewhere.
  *  - At least one admin stays active, also when two admins close each other at the same time.
@@ -158,6 +160,7 @@ export function createUsersService({
       try {
         return await db.transaction(async (tx) => {
           const activeAdmins = isClosing ? await lockActiveAdmins(tx) : [];
+          if (!isClosing) await lockActingAdmin(tx, admin.id);
           const user = await lockUser(tx, userId);
           const { email, fullName, phone, isActive } = changes;
           const changed = {
@@ -215,6 +218,7 @@ export function createUsersService({
       const temporaryPassword = createTemporaryPassword();
       const passwordHash = await hashPassword(temporaryPassword); // slow, so not inside the transaction
       await db.transaction(async (tx) => {
+        await lockActingAdmin(tx, admin.id);
         const user = await lockUser(tx, userId);
         if (!user.isActive) {
           throw new DomainError('INVALID_TRANSITION', 'บัญชีนี้ปิดอยู่ กรุณาเปิดบัญชีก่อนรีเซ็ตรหัสผ่าน');

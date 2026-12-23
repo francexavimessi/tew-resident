@@ -8,19 +8,13 @@ import type { Transaction } from '../../db/client';
 import { DomainError } from '../../http/errors';
 
 /**
- * What happens once an email is proven (AC-46). Bookings (T21) and visits (T23) each give one
- * handler to `buildApp`; a lookup needs none.
- *
- *   const confirmBooking: VerificationHandler = async (tx, { email, payload, verifiedAt }) => {
- *     const form = storedFormSchema.parse(payload);
- *     const { id } = await createBooking(tx, { ...form, email, emailVerifiedAt: verifiedAt });
- *     return { outcome: 'BOOKING_CREATED', bookingId: id };
- *   };
+ * What happens once an email is proven (AC-46). Bookings (bookings/confirm.ts) and visits (T23)
+ * each give one handler to `buildApp`; a lookup needs none.
  *
  * A handler runs in the transaction that uses up the request, so both are saved or neither is, and
- * it runs at most once for a request. The transaction holds the row of the request. After it, lock
- * in this order (plan A3): email → visit slot → room. Nothing that holds one of those may wait for
- * a request. Call no other server: people wait for these locks.
+ * it runs at most once for a request. The transaction holds the row of the request, the first in
+ * the lock order (db/lock-order.ts): nothing that holds a later one may wait for a request. Call no
+ * other server: people wait for these locks.
  *
  * How it can end:
  *

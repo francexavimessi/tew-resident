@@ -17,7 +17,7 @@ import type {
 import { MAX_CARD_AMENITIES } from '@tew-resident/shared/schemas/public';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 
-import type { Queryable } from '../../db/client';
+import { type Queryable, queryAll } from '../../db/client';
 import {
   amenities,
   bookings,
@@ -167,28 +167,31 @@ async function amenitiesByRoom(
     icon: amenities.icon,
     sortOrder: amenities.sortOrder,
   };
-  const [ofTypes, ofRooms] = await Promise.all([
-    db
-      .select({ ...columns, ownerId: roomTypeAmenities.roomTypeId })
-      .from(roomTypeAmenities)
-      .innerJoin(amenities, eq(amenities.id, roomTypeAmenities.amenityId))
-      .where(
-        inArray(
-          roomTypeAmenities.roomTypeId,
-          roomList.map((room) => room.roomTypeId),
+  const [ofTypes, ofRooms] = await queryAll(
+    db,
+    () =>
+      db
+        .select({ ...columns, ownerId: roomTypeAmenities.roomTypeId })
+        .from(roomTypeAmenities)
+        .innerJoin(amenities, eq(amenities.id, roomTypeAmenities.amenityId))
+        .where(
+          inArray(
+            roomTypeAmenities.roomTypeId,
+            roomList.map((room) => room.roomTypeId),
+          ),
         ),
-      ),
-    db
-      .select({ ...columns, ownerId: roomAmenities.roomId })
-      .from(roomAmenities)
-      .innerJoin(amenities, eq(amenities.id, roomAmenities.amenityId))
-      .where(
-        inArray(
-          roomAmenities.roomId,
-          roomList.map((room) => room.id),
+    () =>
+      db
+        .select({ ...columns, ownerId: roomAmenities.roomId })
+        .from(roomAmenities)
+        .innerJoin(amenities, eq(amenities.id, roomAmenities.amenityId))
+        .where(
+          inArray(
+            roomAmenities.roomId,
+            roomList.map((room) => room.id),
+          ),
         ),
-      ),
-  ]);
+  );
   const typeGroups = groupBy(ofTypes, (row) => row.ownerId);
   const roomGroups = groupBy(ofRooms, (row) => row.ownerId);
 
@@ -267,13 +270,14 @@ async function photosOf(
 async function roomCards(db: Queryable, roomList: readonly RoomRow[]): Promise<PublicRoomCard[]> {
   const roomIds = roomList.map((room) => room.id);
   const typeIds = [...new Set(roomList.map((room) => room.roomTypeId))];
-  const [name, feeList, tags, amenityLists, pictures] = await Promise.all([
-    dormName(db),
-    fees(db),
-    tagsByRoom(db, roomIds),
-    amenitiesByRoom(db, roomList),
-    photosOf(db, roomIds, typeIds),
-  ]);
+  const [name, feeList, tags, amenityLists, pictures] = await queryAll(
+    db,
+    () => dormName(db),
+    () => fees(db),
+    () => tagsByRoom(db, roomIds),
+    () => amenitiesByRoom(db, roomList),
+    () => photosOf(db, roomIds, typeIds),
+  );
 
   return roomList.map((room) => ({
     number: room.number,
