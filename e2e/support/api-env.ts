@@ -4,7 +4,7 @@
  * INDEXABLE_BASE_URL in stack.ts).
  */
 import { e2eDatabaseUrl } from './db.ts';
-import { HOST, UPLOADS_DIR } from './stack.ts';
+import { BASE_URL, HOST, UPLOADS_DIR } from './stack.ts';
 
 export function apiEnvironment({
   siteIndexable,
@@ -20,6 +20,11 @@ export function apiEnvironment({
     UPLOADS_DIR,
     LOG_LEVEL: process.env.E2E_API_LOG_LEVEL || 'warn',
     SITE_INDEXABLE: String(siteIndexable),
+    // Required in production. Made up: this API sends no email (the worker does, T24).
+    PUBLIC_SITE_URL: BASE_URL,
+    AUTH_HMAC_KEY: 'e2e-only-key-that-protects-nothing-real',
+    SMTP_URL: 'smtp://127.0.0.1:1025',
+    MAIL_FROM: 'no-reply@example.invalid',
     // Never create an admin from a developer's shell variables.
     SEED_ADMIN_EMAIL: '',
     SEED_ADMIN_PASSWORD: '',

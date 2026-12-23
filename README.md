@@ -30,6 +30,7 @@
 | drizzle-orm        | 0.45.4                       |
 | drizzle-kit        | 0.31.11                      |
 | pg (node-postgres) | 8.23.1                       |
+| nodemailer         | 10.6.8                       |
 
 TypeScript อยู่ที่ 6.0.x เพราะ typescript-eslint 8 และ eslint-config-next 16 รองรับแค่ `<6.1.0` (ยังไม่รองรับ TypeScript 7)
 
@@ -42,7 +43,7 @@ apps/api/drizzle        SQL migration (0000_core, 0001_room_status_view, ...)
 apps/api/test           integration test กับ PostgreSQL จริง (harness, factories, invariants)
 apps/web                Next.js App Router — ไม่เข้าถึง DB ดึงข้อมูลผ่าน API อย่างเดียว
 packages/shared         โค้ดที่ web และ api ใช้ร่วมกัน (เช่น money.ts) เป็น TypeScript source ไม่ต้อง build
-compose.yaml            stack บนเครื่อง: ตอนนี้มีแค่ db (PostgreSQL 17)
+compose.yaml            stack บนเครื่อง: ตอนนี้มี db (PostgreSQL 17) และ mailpit (กล่องรับอีเมลสำหรับ dev)
 ```
 
 ## คำสั่ง
@@ -80,6 +81,31 @@ API ตรวจ env ด้วย zod ตอนเริ่ม ถ้าขา�
 API เขียน log เป็น JSON ไปที่ stdout ทุกบรรทัดของ request มี `requestId` (ตรงกับ header `x-request-id` ของ response) และบรรทัด `request completed` มี `responseTime`
 ไม่มีการ log request body หรือ header และ key ที่เป็นข้อมูลลับหรือข้อมูลส่วนบุคคล (`password`, `token`, `secret`, `cookie`, `authorization`, `email`, `phone`, `code` และ `contact*`) ถูกแทนด้วย `[REDACTED]` ทุกระดับ — รายละเอียดอยู่ใน `apps/api/src/log.ts`
 
+## อีเมลและการแจ้งเตือน
+
+ทุก action บันทึก event (มีแค่ id) ลง `outbox_events` ใน transaction เดียวกัน แล้ว dispatcher ส่งแจ้งเตือนในระบบและอีเมลทีหลัง อีเมลที่ล้มจึงไม่ทำให้ action ล้ม (`apps/api/src/modules/notifications/`)
+
+- `pnpm dev` ส่งการแจ้งเตือนจาก process ของ API เอง ส่วน `NODE_ENV=production` และ `test` API ไม่ส่ง (worker จะเป็นตัวส่งใน T24)
+- ถ้าไม่ตั้ง `SMTP_URL` API ยังเริ่มได้ แต่เตือนใน log และไม่ส่งอีเมล: `notification_deliveries` เป็น `SKIPPED` ส่วนแจ้งเตือนในระบบยังทำงาน (production ไม่เริ่มถ้าไม่มี `SMTP_URL`, `MAIL_FROM`, `AUTH_HMAC_KEY` และ `PUBLIC_SITE_URL`)
+- ส่งไม่สำเร็จจะลองใหม่หลัง 1, 5, 15 นาที, 1 และ 6 ชั่วโมง แล้วเป็น `FAILED` พร้อม log ระดับ warn
+- ถ้า process ตายหลังส่งแต่ก่อนบันทึกผล อีเมลฉบับนั้นอาจถูกส่งซ้ำ (at least once) อีเมลยืนยันที่ส่งซ้ำมีรหัสใหม่เสมอ และใช้ได้เฉพาะรหัสล่าสุด
+- รหัสและลิงก์ที่มี token อยู่ในอีเมลเท่านั้น ไม่มีใน DB (เก็บแค่ hash) และไม่มีใน log
+
+ดูอีเมลจริงบนเครื่องด้วย Mailpit (รับทุกฉบับไว้เอง ไม่ส่งออกไปไหน) เปิดอ่านที่ `http://localhost:8025`
+
+```sh
+docker compose up -d mailpit
+# หรือถ้าไม่มี docker compose
+docker run -d --name tew-resident-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35
+```
+
+แล้วใส่ใน `.env` และเริ่ม `pnpm dev` ใหม่
+
+```sh
+SMTP_URL=smtp://127.0.0.1:1025
+MAIL_FROM=Tew Resident <no-reply@tew-resident.example>
+```
+
 ## ฐานข้อมูล (PostgreSQL 17)
 
 ```sh
@@ -101,3 +127,4 @@ pnpm test                        # unit + integration
 - อ่าน `TEST_DATABASE_URL` จาก env หรือ `.env` ถ้าไม่ตั้งจะใช้ db ของ compose (`.../tew_resident_test`) ชื่อ DB ต้องลงท้ายด้วย `_test`
 - ตอนเริ่มรัน global setup สร้าง `<ชื่อ>_template` แล้ว migrate ด้วยโค้ดเดียวกับ `pnpm db:migrate`; แต่ละ worker ของ Vitest copy template เป็น `<ชื่อ>_w<N>` ของตัวเอง และล้างทุกตารางก่อนแต่ละ test; จบแล้วลบ DB ทดสอบทั้งหมด — รันได้ทีละชุดต่อ 1 server
 - เขียน test ใหม่: `const t = useTestDb()` จาก `test/db.ts`, สร้างข้อมูลด้วย `test/factories.ts`, ตรวจ error ด้วย `catchPgError(...)` และเรียก `assertInvariants(t.db)` จาก `test/invariants.ts` หลังแต่ละ scenario ของ domain
+- Test ที่ต้องอ่านอีเมล: `createTestNotifications(t.db)` จาก `test/mail-capture.ts` เก็บอีเมลไว้ในหน่วยความจำ (`runOnce()` ส่งสิ่งที่ถึงเวลา, `codeIn(...)`/`tokenIn(...)` อ่านรหัสและ token)

@@ -1,8 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
-import { EnvError, envSchema, loadEnv, parseEnv } from './env';
+import { EnvError, envSchema, loadEnv, loadStorageEnv, parseEnv } from './env';
 
 const DATABASE_URL = 'postgres://localhost:5432/tew_resident_test';
+
+/** Made-up values that satisfy every rule of production. */
+const PRODUCTION = {
+  DATABASE_URL,
+  NODE_ENV: 'production',
+  UPLOADS_DIR: '/data/uploads',
+  PUBLIC_SITE_URL: 'https://dorm.example.test',
+  AUTH_HMAC_KEY: 'unit-test-key-0123456789-0123456789',
+  SMTP_URL: 'smtps://user:pass@smtp.example.test:465',
+  MAIL_FROM: 'หอทดสอบ <no-reply@dorm.example.test>',
+};
+
+function invalidVariables(source: Record<string, string | undefined>): string[] {
+  try {
+    loadEnv(source);
+  } catch (error) {
+    if (error instanceof EnvError) return error.variables.sort();
+    throw error;
+  }
+  return [];
+}
 
 describe('loadEnv', () => {
   it('throws when DATABASE_URL is missing, naming the variable', () => {
@@ -37,6 +58,9 @@ describe('loadEnv', () => {
       SITE_INDEXABLE: false,
       APP_VERSION: 'dev',
       TRUSTED_PROXIES: ['127.0.0.0/8', '::1'],
+      PUBLIC_SITE_URL: 'http://localhost:3000',
+      AUTH_HMAC_KEY: expect.stringMatching(/^[0-9a-f]{64}$/),
+      DISABLED_CHANNELS: [],
     });
   });
 
@@ -105,21 +129,91 @@ describe('loadEnv', () => {
   });
 
   it('requires an absolute UPLOADS_DIR in production, so uploads never land inside a container', () => {
-    let error: unknown;
-    try {
-      loadEnv({ DATABASE_URL, NODE_ENV: 'production' });
-    } catch (caught) {
-      error = caught;
-    }
-    expect(error).toBeInstanceOf(EnvError);
-    expect((error as EnvError).variables).toEqual(['UPLOADS_DIR']);
+    expect(invalidVariables({ ...PRODUCTION, UPLOADS_DIR: undefined })).toEqual(['UPLOADS_DIR']);
+    expect(invalidVariables({ ...PRODUCTION, UPLOADS_DIR: 'data/uploads' })).toEqual([
+      'UPLOADS_DIR',
+    ]);
+    expect(loadEnv(PRODUCTION).UPLOADS_DIR).toBe('/data/uploads');
+  });
 
-    expect(() =>
-      loadEnv({ DATABASE_URL, NODE_ENV: 'production', UPLOADS_DIR: 'data/uploads' }),
-    ).toThrow(/UPLOADS_DIR/);
-    expect(
-      loadEnv({ DATABASE_URL, NODE_ENV: 'production', UPLOADS_DIR: '/data/uploads' }).UPLOADS_DIR,
-    ).toBe('/data/uploads');
+  it('starts in development without mail settings (R11)', () => {
+    expect(loadEnv({ DATABASE_URL })).not.toHaveProperty('SMTP_URL');
+  });
+
+  it('refuses production without SMTP_URL, MAIL_FROM, AUTH_HMAC_KEY or PUBLIC_SITE_URL', () => {
+    for (const name of ['SMTP_URL', 'MAIL_FROM', 'AUTH_HMAC_KEY', 'PUBLIC_SITE_URL']) {
+      expect(invalidVariables({ ...PRODUCTION, [name]: undefined })).toEqual([name]);
+      expect(invalidVariables({ ...PRODUCTION, [name]: '' })).toEqual([name]);
+    }
+    expect(invalidVariables({ DATABASE_URL, NODE_ENV: 'production' })).toEqual([
+      'AUTH_HMAC_KEY',
+      'MAIL_FROM',
+      'PUBLIC_SITE_URL',
+      'SMTP_URL',
+      'UPLOADS_DIR',
+    ]);
+  });
+
+  it('needs a long AUTH_HMAC_KEY, in development too when it is set', () => {
+    expect(invalidVariables({ ...PRODUCTION, AUTH_HMAC_KEY: 'x'.repeat(31) })).toEqual([
+      'AUTH_HMAC_KEY',
+    ]);
+    expect(invalidVariables({ DATABASE_URL, AUTH_HMAC_KEY: 'short' })).toEqual(['AUTH_HMAC_KEY']);
+    expect(loadEnv(PRODUCTION).AUTH_HMAC_KEY).toBe(PRODUCTION.AUTH_HMAC_KEY);
+  });
+
+  it('gives every development process of one database the same key, and others another', () => {
+    const key = loadEnv({ DATABASE_URL }).AUTH_HMAC_KEY;
+    expect(loadEnv({ DATABASE_URL }).AUTH_HMAC_KEY).toBe(key);
+    expect(loadEnv({ DATABASE_URL: `${DATABASE_URL}2` }).AUTH_HMAC_KEY).not.toBe(key);
+  });
+
+  it('needs MAIL_FROM as soon as SMTP_URL is set', () => {
+    expect(invalidVariables({ DATABASE_URL, SMTP_URL: 'smtp://127.0.0.1:1025' })).toEqual([
+      'MAIL_FROM',
+    ]);
+  });
+
+  it.each([
+    'http://smtp.example.test',
+    'smtp.example.test:587',
+    // Options such as ?logger=true would print whole messages, codes included.
+    'smtp://smtp.example.test:587?logger=true',
+    'smtp://smtp.example.test:587/path',
+    'smtp://user@smtp.example.test',
+    'smtp://user:100%@smtp.example.test',
+  ])('refuses SMTP_URL=%s', (SMTP_URL) => {
+    expect(invalidVariables({ ...PRODUCTION, SMTP_URL })).toEqual(['SMTP_URL']);
+  });
+
+  it.each([
+    'no-reply',
+    'a@example.test, b@example.test',
+    'A <a@example.test>\r\nBcc: b@example.test',
+  ])('refuses MAIL_FROM=%j', (MAIL_FROM) => {
+    expect(invalidVariables({ ...PRODUCTION, MAIL_FROM })).toEqual(['MAIL_FROM']);
+  });
+
+  it('reads PUBLIC_SITE_URL as an origin', () => {
+    const read = (PUBLIC_SITE_URL: string) =>
+      loadEnv({ DATABASE_URL, PUBLIC_SITE_URL }).PUBLIC_SITE_URL;
+    expect(read('https://dorm.example.test/')).toBe('https://dorm.example.test');
+    for (const url of ['ftp://a.test', 'https://a.test/path', 'https://a.test?x=1', 'a.test']) {
+      expect(() => read(url)).toThrow(/PUBLIC_SITE_URL/);
+    }
+  });
+
+  it('turns off only the channels that nothing depends on', () => {
+    const read = (DISABLED_CHANNELS: string) =>
+      loadEnv({ DATABASE_URL, DISABLED_CHANNELS }).DISABLED_CHANNELS;
+    expect(read('email-admin, in-app')).toEqual(['email-admin', 'in-app']);
+    expect(() => read('email-verification')).toThrow(/DISABLED_CHANNELS/);
+  });
+
+  it('lets the seed run without the mail settings', () => {
+    const source = { DATABASE_URL, NODE_ENV: 'production', UPLOADS_DIR: '/data/uploads' };
+    expect(loadStorageEnv(source).UPLOADS_DIR).toBe('/data/uploads');
+    expect(() => loadStorageEnv({ ...source, UPLOADS_DIR: 'data' })).toThrow(/UPLOADS_DIR/);
   });
 
   it('keeps the site out of search engines unless SITE_INDEXABLE is true (R10)', () => {

@@ -85,7 +85,7 @@ const SAFE_MESSAGE_CLASSES = new Set([
  * The "at ..." lines of a stack, without its header. The header repeats the message, which can span
  * lines (DrizzleQueryError's "params: ..." line holds user text), so it is cut off first.
  */
-function stackFrames(source: Error): string[] {
+export function stackFrames(source: Error): string[] {
   const stack = source.stack ?? '';
   const header = `${source.name}: ${source.message}`;
   const frames = stack.startsWith(header) ? stack.slice(header.length) : stack;

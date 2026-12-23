@@ -7,7 +7,7 @@
  */
 import path from 'node:path';
 
-import { EnvError, loadEnv } from '../config/env';
+import { EnvError, loadStorageEnv } from '../config/env';
 import { createDb } from '../db/client';
 import { createLogger } from '../log';
 import { createFilesService } from '../modules/files/service';
@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   let env;
   let command;
   try {
-    env = loadEnv();
+    env = loadStorageEnv();
     command = parseSeedCommand(process.argv.slice(2));
   } catch (error) {
     if (error instanceof EnvError) {

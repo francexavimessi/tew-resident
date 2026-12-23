@@ -1,5 +1,5 @@
-# Local development stack. For now only the database; T11 adds the migrate, api, web, caddy and
-# mailpit services. Start it with `docker compose up -d --wait db` (or `pnpm db:up`).
+# Local development stack. For now the database and Mailpit; T11 adds the migrate, api, web and
+# caddy services. Start it with `docker compose up -d --wait db mailpit` (`pnpm db:up`: only db).
 services:
   db:
     image: postgres:17
@@ -22,6 +22,16 @@ services:
       timeout: 5s
       retries: 30
       start_period: 10s
+
+  # Catches every email of the local stack and shows it at http://localhost:8025; nothing leaves
+  # this machine. `pnpm dev`: SMTP_URL=smtp://127.0.0.1:1025. Services of this file (T11):
+  # SMTP_URL=smtp://mailpit:1025.
+  mailpit:
+    image: axllent/mailpit:v1.35
+    ports:
+      # This machine only: the emails hold working codes and links.
+      - '127.0.0.1:1025:1025'
+      - '127.0.0.1:8025:8025'
 
 volumes:
   pgdata:

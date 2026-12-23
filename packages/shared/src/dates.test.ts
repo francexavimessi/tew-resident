@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { BANGKOK_TIME_ZONE, formatThaiDate, formatThaiDateTime } from './dates';
+import { BANGKOK_TIME_ZONE, formatThaiDate, formatThaiDateTime, formatThaiDayTime } from './dates';
 
 describe('formatThaiDate', () => {
   afterEach(() => {
@@ -48,5 +48,12 @@ describe('formatThaiDateTime', () => {
   it('adds the 24-hour Bangkok time with "น."', () => {
     expect(formatThaiDateTime('2026-12-31T17:30:00Z')).toBe('1 ม.ค. 2570 00:30 น.');
     expect(formatThaiDateTime('2027-01-05T07:05:00Z')).toBe('5 ม.ค. 2570 14:05 น.');
+  });
+});
+
+describe('formatThaiDayTime', () => {
+  it('shows day, month and Bangkok time without the year', () => {
+    expect(formatThaiDayTime('2026-12-20T03:00:00Z')).toBe('20 ธ.ค. 10:00');
+    expect(formatThaiDayTime('2026-12-20T17:05:00Z')).toBe('21 ธ.ค. 00:05');
   });
 });

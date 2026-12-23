@@ -58,3 +58,11 @@ export function formatThaiDateTime(value: DateInput): string {
   const parts = timeFormat.formatToParts(date);
   return `${formatThaiDate(date)} ${part(parts, 'hour')}:${part(parts, 'minute')} น.`;
 }
+
+/** "20 ธ.ค. 10:00", for short titles about something in the near future. */
+export function formatThaiDayTime(value: DateInput): string {
+  const date = toDate(value);
+  const day = dateFormats.short.formatToParts(date);
+  const time = timeFormat.formatToParts(date);
+  return `${part(day, 'day')} ${part(day, 'month')} ${part(time, 'hour')}:${part(time, 'minute')}`;
+}

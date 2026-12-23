@@ -1,7 +1,11 @@
+import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import path from 'node:path';
 
 import { z } from 'zod';
+
+import { parseMailbox } from '../mail/address';
+import { OPTIONAL_CHANNELS } from '../notifications/channels/types';
 
 /** The widest ranges a proxy list may name. Wider ones let strangers choose their own address. */
 const MIN_PREFIX = {
@@ -52,6 +56,29 @@ function isAddressOrRange(value: string): boolean {
   return prefix === undefined || (prefix >= minIpv6Prefix(bits, prefix) && prefix <= 128);
 }
 
+/** `http(s)://host[:port]` and nothing more. */
+function isOrigin(text: string): boolean {
+  return /^https?:\/\/[^/?#@\s]+\/?$/.test(text) && URL.canParse(text);
+}
+
+/**
+ * `smtp(s)://[user:password@]host[:port]`. No path or query: nodemailer would read options from it,
+ * and some of them (`logger`, `debug`) print whole messages with their codes and links.
+ */
+function isSmtpUrl(text: string): boolean {
+  // The mailer decodes the user and password, so a stray `%` must fail here, by name.
+  if (!URL.canParse(text) || /%(?![0-9A-Fa-f]{2})/.test(text)) return false;
+  const url = new URL(text);
+  return (
+    (url.protocol === 'smtp:' || url.protocol === 'smtps:') &&
+    url.hostname !== '' &&
+    (url.pathname === '' || url.pathname === '/') &&
+    url.search === '' &&
+    url.hash === '' &&
+    (url.username === '') === (url.password === '')
+  );
+}
+
 /**
  * Environment for api, worker and CLI. Validated once at boot: if anything is missing or invalid
  * the process must not start. Later tasks add their variables here (see plan A6).
@@ -92,9 +119,39 @@ export const envSchema = z.object({
       (entries) => entries.every(isAddressOrRange),
       'must be IP addresses or CIDR ranges (IPv4 /8 or narrower, IPv6 /48) separated by commas',
     ),
+  /** Public address of the site, without a trailing slash. Links in emails start with it. */
+  PUBLIC_SITE_URL: z
+    .string()
+    .refine(isOrigin, 'must be an http(s) origin with no path, e.g. https://dorm.example.com')
+    .transform((url) => new URL(url).origin)
+    .default('http://localhost:3000'),
+  /**
+   * Key of the HMACs of verification codes, and of emails and IP addresses in rate limits (A3).
+   * Required in production; see devHmacKey for development.
+   */
+  AUTH_HMAC_KEY: z.string().min(32, 'must be at least 32 characters').optional(),
+  /** Without it (development only) no email is sent and its delivery is recorded as SKIPPED. */
+  SMTP_URL: z
+    .string()
+    .refine(isSmtpUrl, 'must be smtp(s)://[user:password@]host[:port], without path or options')
+    .optional(),
+  /** Sender of every email: `no-reply@dorm.example.com` or `Dorm <no-reply@dorm.example.com>`. */
+  MAIL_FROM: z
+    .string()
+    .refine((text) => parseMailbox(text) !== null, 'must be "address" or "Name <address>"')
+    .optional(),
+  /**
+   * Admin channels to turn off, separated by commas. The emails to bookers and accounts cannot be
+   * turned off: nobody could confirm a booking or set a password without them.
+   */
+  DISABLED_CHANNELS: z
+    .string()
+    .transform((list) => list.split(',').map((name) => name.trim()))
+    .pipe(z.array(z.enum(OPTIONAL_CHANNELS, `must be a list of ${OPTIONAL_CHANNELS.join(', ')}`)))
+    .default([]),
 });
 
-export type Env = z.infer<typeof envSchema>;
+export type Env = Omit<z.infer<typeof envSchema>, 'AUTH_HMAC_KEY'> & { AUTH_HMAC_KEY: string };
 
 export class EnvError extends Error {
   /** Names of the variables that are missing or invalid. Never their values. */
@@ -132,17 +189,71 @@ export function parseEnv<Schema extends z.ZodObject>(
   );
 }
 
+type Problems = ConstructorParameters<typeof EnvError>[0];
+
 /**
- * Parses the full environment of the api, worker and CLI. See parseEnv. Also checks rules that
- * involve more than one variable: in production UPLOADS_DIR must be an absolute path, so a missing
- * setting can never send uploads to a directory inside the container, which a redeploy wipes.
+ * In production UPLOADS_DIR must be an absolute path, so a missing setting can never send uploads
+ * to a directory inside the container, which a redeploy wipes.
+ */
+function uploadsProblems(env: { NODE_ENV: string; UPLOADS_DIR: string }): Problems {
+  return env.NODE_ENV === 'production' && !path.isAbsolute(env.UPLOADS_DIR)
+    ? [
+        {
+          variable: 'UPLOADS_DIR',
+          reason: 'must be an absolute path in production (/data/uploads)',
+        },
+      ]
+    : [];
+}
+
+/** Defaults that are fine on a developer's machine and wrong or unsafe anywhere else. */
+const REQUIRED_IN_PRODUCTION = [
+  'PUBLIC_SITE_URL',
+  'AUTH_HMAC_KEY',
+  'SMTP_URL',
+  'MAIL_FROM',
+] as const;
+
+/**
+ * The key when AUTH_HMAC_KEY is not set, which loadEnv allows outside production only. It is
+ * derived from the database URL so that the API, a worker and a restart agree on it: codes that
+ * were already emailed stay valid. It is not a secret.
+ */
+function devHmacKey(databaseUrl: string): string {
+  return createHmac('sha256', 'tew-resident development key').update(databaseUrl).digest('hex');
+}
+
+/**
+ * Parses the full environment of the api, worker and CLI (see parseEnv) and checks the rules that
+ * involve more than one variable.
  */
 export function loadEnv(source: Record<string, string | undefined> = process.env): Env {
   const env = parseEnv(envSchema, source);
-  if (env.NODE_ENV === 'production' && !path.isAbsolute(env.UPLOADS_DIR)) {
-    throw new EnvError([
-      { variable: 'UPLOADS_DIR', reason: 'must be an absolute path in production (/data/uploads)' },
-    ]);
+  const problems = uploadsProblems(env);
+  if (env.NODE_ENV === 'production') {
+    for (const variable of REQUIRED_IN_PRODUCTION) {
+      if (!source[variable]) problems.push({ variable, reason: 'is required in production' });
+    }
+  } else if (env.SMTP_URL && !env.MAIL_FROM) {
+    problems.push({ variable: 'MAIL_FROM', reason: 'is required when SMTP_URL is set' });
   }
+  if (problems.length > 0) throw new EnvError(problems);
+  return { ...env, AUTH_HMAC_KEY: env.AUTH_HMAC_KEY ?? devHmacKey(env.DATABASE_URL) };
+}
+
+const storageEnvSchema = envSchema.pick({
+  NODE_ENV: true,
+  LOG_LEVEL: true,
+  DATABASE_URL: true,
+  UPLOADS_DIR: true,
+});
+
+/** The part the seed needs: the database and the uploads, no mail or keys. */
+export function loadStorageEnv(
+  source: Record<string, string | undefined> = process.env,
+): z.infer<typeof storageEnvSchema> {
+  const env = parseEnv(storageEnvSchema, source);
+  const problems = uploadsProblems(env);
+  if (problems.length > 0) throw new EnvError(problems);
   return env;
 }
