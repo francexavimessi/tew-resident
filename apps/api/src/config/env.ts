@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { parseMailbox } from '../mail/address';
 import { OPTIONAL_CHANNELS } from '../notifications/channels/types';
+import { IPV4_MAPPED, ipv6Bits } from '../security/ip';
 
 /** The widest ranges a proxy list may name. Wider ones let strangers choose their own address. */
 const MIN_PREFIX = {
@@ -16,25 +17,6 @@ const MIN_PREFIX = {
   /** One site; container networks are /64. */
   ipv6: 48,
 };
-
-/** ::ffff:0:0/96, where IPv6 holds the IPv4 addresses. */
-const IPV4_MAPPED = 0xffff_0000_0000n;
-
-/** The 128 bits of an IPv6 address, or null when it has a zone (`%eth0`). */
-function ipv6Bits(address: string): bigint | null {
-  const url = `http://[${address}]`;
-  if (!URL.canParse(url)) return null;
-  // The URL parser writes every spelling the same way: hexadecimal groups, at most one `::`.
-  const [head = '', tail] = new URL(url).hostname.slice(1, -1).split('::');
-  const groups = (text: string) => (text === '' ? [] : text.split(':'));
-  const start = groups(head);
-  const end = groups(tail ?? '');
-  const zeros = Array<string>(8 - start.length - end.length).fill('0');
-  return [...start, ...zeros, ...end].reduce(
-    (bits, group) => (bits << 16n) | BigInt(`0x${group}`),
-    0n,
-  );
-}
 
 function minIpv6Prefix(bits: bigint, prefix: number): number {
   // Does the range hold IPv4 addresses, or lie inside them? Compare the bits both have fixed.

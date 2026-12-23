@@ -1,7 +1,8 @@
+import { isPlainAddress } from '@tew-resident/shared/email';
 import { createTransport } from 'nodemailer';
 
 import type { Env } from '../config/env';
-import { isPlainAddress, parseMailbox } from './address';
+import { parseMailbox } from './address';
 import type { MailContent } from './templates/layout';
 
 export interface MailMessage extends MailContent {

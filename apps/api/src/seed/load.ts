@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { emailSchema } from '@tew-resident/shared/email';
+import { MIN_ADMIN_PASSWORD_LENGTH } from '@tew-resident/shared/schemas/auth';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -22,7 +24,7 @@ import {
   settings,
   users,
 } from '../db/schema';
-import { hashPassword, MIN_ADMIN_PASSWORD_LENGTH } from '../modules/auth/password';
+import { hashPassword } from '../modules/auth/password';
 import type { FileRow, FilesService } from '../modules/files/service';
 import type { FileKind } from '../storage/uploads';
 import { planRooms, type SeedConfig, type SeedPhoto } from './config-schema';
@@ -75,7 +77,7 @@ export interface SeedCommand {
 const seedEnvSchema = z.object({
   SEED_CONFIG: z.string().min(1).optional(),
   SEED_DEMO: z.stringbool().optional(),
-  SEED_ADMIN_EMAIL: z.string().trim().toLowerCase().pipe(z.email()).optional(),
+  SEED_ADMIN_EMAIL: emailSchema.optional(),
   SEED_ADMIN_PASSWORD: z.string().min(MIN_ADMIN_PASSWORD_LENGTH).optional(),
 });
 

@@ -11,6 +11,8 @@ const env = loadEnv({
   LOG_LEVEL: 'info',
 });
 
+/** A POST must come from the site (origin-check.ts): the default PUBLIC_SITE_URL. */
+const ORIGIN = { origin: 'http://localhost:3000' };
 const BOUNDARY = '----tew-test-boundary';
 
 interface Part {
@@ -36,7 +38,7 @@ function multipart(parts: Part[]) {
   chunks.push(Buffer.from(`--${BOUNDARY}--\r\n`));
   return {
     payload: Buffer.concat(chunks),
-    headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+    headers: { ...ORIGIN, 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
   };
 }
 
@@ -125,7 +127,12 @@ describe('readUpload (multipart, AC-22)', () => {
 
   it('rejects a request that is not multipart with 415', async () => {
     const { app } = buildTestApp();
-    const res = await app.inject({ method: 'POST', url: '/test-upload', payload: { a: 1 } });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/test-upload',
+      headers: ORIGIN,
+      payload: { a: 1 },
+    });
     expect(res.statusCode).toBe(415);
     expect(res.json<ErrorBody>().error.code).toBe('UNSUPPORTED_FILE_TYPE');
   });

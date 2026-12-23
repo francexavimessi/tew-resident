@@ -23,7 +23,7 @@ import { type FilesService, isFileId, type ServedFile } from './service';
  */
 export interface FilesRoutesOptions {
   files: FilesService;
-  /** Who is asking for a private file. Defaults to nobody (P1): every request gets 401. */
+  /** Who is asking for a private file. Defaults to nobody: every request gets 401. */
   resolveActor?: ActorResolver;
 }
 
@@ -110,7 +110,7 @@ export const filesRoutes: FastifyPluginCallback<FilesRoutesOptions> = (app, opti
       // A malformed id names no file for anyone, so it is 404 before authentication.
       if (!isFileId(fileId)) throw notFound();
 
-      const actor = await resolveActor(request);
+      const actor = await resolveActor(request, reply);
       if (!actor) throw new DomainError('UNAUTHENTICATED', 'กรุณาเข้าสู่ระบบก่อนเปิดไฟล์นี้');
 
       const file = await files.openPrivate(fileId, actor);

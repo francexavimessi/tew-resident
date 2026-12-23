@@ -16,9 +16,6 @@ export const PASSWORD_HASH_OPTIONS = {
   parallelism: 1,
 } as const;
 
-/** Admin accounts (seed, CLI, /admin/users) need at least this many characters (R7). */
-export const MIN_ADMIN_PASSWORD_LENGTH = 12;
-
 export async function hashPassword(password: string): Promise<string> {
   if (password === '') throw new Error('Refusing to hash an empty password');
   return hash(password, PASSWORD_HASH_OPTIONS);

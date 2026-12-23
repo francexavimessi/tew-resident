@@ -59,6 +59,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@fastify/cookie':
+        specifier: ^11.1.6
+        version: 11.1.6
       '@fastify/multipart':
         specifier: ^10.1.10
         version: 10.1.10
@@ -846,6 +849,9 @@ packages:
 
   '@fastify/busboy@3.2.7':
     resolution: {integrity: sha512-IVR+ecpSAJX1VOn0VsDccT8dIqgekrpzxgDrZxdZoz+DCYh3OyYyaBS52zsz+qu6ruPeMrFo2fjZoMvp8SLYnQ==}
+
+  '@fastify/cookie@11.1.6':
+    resolution: {integrity: sha512-qrbeQYm1FFLKdyEz810EceVcm5SpAZIWKLFfJJlhYvsUZTlbPbBiSXSWyt5aF/tBo9yy63SojZ3dU/vJ14BSWw==}
 
   '@fastify/deepmerge@3.2.4':
     resolution: {integrity: sha512-kc8GQq5gX9RRhw0rov3DMrN8wS8yRlxJRdDzsYwwdBV/wazuVgc/1K7CKL90tlvu3RlHan6Y0R0aE3nJtBz2eQ==}
@@ -4348,6 +4354,11 @@ snapshots:
       fast-uri: 4.2.4
 
   '@fastify/busboy@3.2.7': {}
+
+  '@fastify/cookie@11.1.6':
+    dependencies:
+      cookie: 2.0.2
+      fastify-plugin: 6.0.1
 
   '@fastify/deepmerge@3.2.4': {}
 

@@ -1,8 +1,9 @@
 import type * as Argon2 from '@node-rs/argon2';
 import { verify } from '@node-rs/argon2';
+import { MIN_ADMIN_PASSWORD_LENGTH } from '@tew-resident/shared/schemas/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { hashPassword, MIN_ADMIN_PASSWORD_LENGTH, verifyPassword } from './password';
+import { hashPassword, verifyPassword } from './password';
 
 // The real argon2, with calls counted.
 vi.mock('@node-rs/argon2', async (importOriginal) => {

@@ -146,6 +146,7 @@ describe('request logging', () => {
       method: 'POST',
       url: '/echo-nothing',
       headers: {
+        origin: 'http://localhost:3000',
         cookie: 'tr_session=sentinel-session-cookie',
         authorization: 'Bearer sentinel-bearer',
       },

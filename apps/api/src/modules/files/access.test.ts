@@ -51,7 +51,7 @@ describe('canOpenPrivateFile with a kind that has no rule', () => {
 });
 
 describe('resolveNoActor', () => {
-  it('finds nobody: P1 has no accounts or sessions', async () => {
-    expect(await resolveNoActor({} as never)).toBeNull();
+  it('finds nobody', async () => {
+    expect(await resolveNoActor({} as never, {} as never)).toBeNull();
   });
 });

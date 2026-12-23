@@ -13,6 +13,9 @@ const env = loadEnv({
 
 const INTERNAL_MESSAGE = 'เกิดข้อผิดพลาด กรุณาลองใหม่';
 
+/** A POST must come from the site (origin-check.ts): the default PUBLIC_SITE_URL. */
+const ORIGIN = { origin: 'http://localhost:3000' };
+
 function buildTestApp() {
   const logLines: string[] = [];
   const app = buildApp(env, {
@@ -130,6 +133,7 @@ describe('error handler', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/validated',
+      headers: ORIGIN,
       payload: { name: '', contact: { phone: '123' } },
     });
 
@@ -168,7 +172,7 @@ describe('error handler', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/validated',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...ORIGIN, 'content-type': 'application/json' },
       payload: '{"name":',
     });
 
@@ -182,7 +186,7 @@ describe('error handler', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/validated',
-      headers: { 'content-type': 'application/x-unknown' },
+      headers: { ...ORIGIN, 'content-type': 'application/x-unknown' },
       payload: 'x',
     });
 
@@ -197,6 +201,7 @@ describe('error handler', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/validated',
+      headers: ORIGIN,
       payload: { name: 'x'.repeat(1_100_000), contact: { phone: '0800000000' } },
     });
 

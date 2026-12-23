@@ -63,6 +63,7 @@ compose.yaml            stack บนเครื่อง: ตอนนี้ม
 | `pnpm build`            | bundle API ไปที่ `apps/api/dist/` และ build เว็บแบบ standalone                                                             |
 | `pnpm db:up`            | `docker compose up -d --wait db` — เปิด PostgreSQL 17 ที่ `127.0.0.1:5432` แล้วรอจน healthy                                 |
 | `pnpm db:migrate`       | apply migration ที่ยังไม่ได้รันไปที่ `DATABASE_URL` (รันซ้ำได้ ถ้าไม่มีอะไรใหม่จะไม่เปลี่ยนอะไร)                                          |
+| `pnpm admin:create`     | สร้างบัญชี ADMIN ใน `DATABASE_URL` โดยถามอีเมล ชื่อ และรหัสผ่าน (ดู "บัญชีและการ login")                                           |
 | `pnpm db:generate`      | สร้างไฟล์ migration จากการแก้ schema ใน `apps/api/src/db/schema/`                                                          |
 
 ทุก task ต้องผ่าน `pnpm lint && pnpm typecheck && pnpm test && pnpm build` โดยเปิด DB ไว้ (`docker compose up -d --wait db`)
@@ -80,6 +81,27 @@ API ตรวจ env ด้วย zod ตอนเริ่ม ถ้าขา�
 
 API เขียน log เป็น JSON ไปที่ stdout ทุกบรรทัดของ request มี `requestId` (ตรงกับ header `x-request-id` ของ response) และบรรทัด `request completed` มี `responseTime`
 ไม่มีการ log request body หรือ header และ key ที่เป็นข้อมูลลับหรือข้อมูลส่วนบุคคล (`password`, `token`, `secret`, `cookie`, `authorization`, `email`, `phone`, `code` และ `contact*`) ถูกแทนด้วย `[REDACTED]` ทุกระดับ — รายละเอียดอยู่ใน `apps/api/src/log.ts`
+
+## บัญชีและการ login
+
+ไม่มีหน้าสมัครสมาชิก: บัญชี ADMIN คนแรกสร้างด้วยคำสั่ง ส่วนบัญชีผู้อาศัยระบบจะสร้างให้ตอน check-in
+
+```sh
+pnpm db:migrate     # ถ้ายังไม่ได้ migrate
+pnpm admin:create   # ใช้ DATABASE_URL จาก .env
+```
+
+คำสั่งจะถามอีเมล ชื่อ (กด Enter เพื่อใช้ "ผู้ดูแลระบบ") และรหัสผ่านอย่างน้อย 12 ตัว 2 ครั้ง ตอนพิมพ์รหัสหน้าจอจะไม่แสดงอะไรเลย ซึ่งเป็นเรื่องปกติ
+
+- ใส่ `--email <อีเมล>` และ `--name <ชื่อ>` ล่วงหน้าได้ แต่รหัสผ่านใส่เป็น argument ไม่ได้ เพราะจะค้างใน history ของ shell ในสคริปต์ให้ส่งรหัสทาง stdin (บรรทัดแรก) คู่กับ `--email`
+- อีเมลที่มีบัญชีอยู่แล้วจะไม่ถูกแก้ ถ้าสร้างไม่สำเร็จคำสั่งจะ exit 1
+- จาก build (`pnpm build`) ใช้ `node dist/cli.js admin-create` ใน `apps/api` โดยตั้ง `DATABASE_URL` เอง เพราะ build ไม่อ่าน `.env`
+
+กติกาของการ login (`apps/api/src/modules/auth/`)
+
+- Session ของ ADMIN อยู่ 12 ชั่วโมงนับจาก login ส่วนผู้อาศัย 30 วันนับจากการใช้ครั้งล่าสุด (บันทึกลง DB ไม่เกินชั่วโมงละครั้งต่อ session)
+- ใส่รหัสผิด 5 ครั้งต่ออีเมล หรือ 20 ครั้งต่อ IP ใน 15 นาที ต้องรอแม้ใส่รหัสถูก เจ้าของอีเมลที่ถูกล็อกเข้าได้ทันทีด้วยลิงก์รีเซ็ตรหัสทางอีเมล (ขอได้ 3 ครั้งต่ออีเมล หรือ 10 ครั้งต่อ IP ต่อชั่วโมง)
+- Request ที่ไม่ใช่ GET/HEAD ต้องมี `Origin` ตรงกับ `PUBLIC_SITE_URL` ไม่งั้นได้ 403 บนเครื่อง dev จึงต้องเปิดเว็บที่ `http://localhost:3000` (ไม่ใช่ `127.0.0.1`) และถ้าเรียก API ด้วย `curl` ให้ใส่ `-H 'Origin: http://localhost:3000'`
 
 ## อีเมลและการแจ้งเตือน
 

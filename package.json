@@ -19,7 +19,8 @@
     "db:up": "docker compose up -d --wait db",
     "db:generate": "pnpm --filter @tew-resident/api db:generate",
     "db:migrate": "pnpm --filter @tew-resident/api db:migrate",
-    "db:seed": "pnpm --filter @tew-resident/api seed"
+    "db:seed": "pnpm --filter @tew-resident/api seed",
+    "admin:create": "pnpm --filter @tew-resident/api cli admin-create"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

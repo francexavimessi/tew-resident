@@ -14,9 +14,13 @@ import type { DestinationStream } from 'pino';
 
 import type { Env } from './config/env';
 import type { Database } from './db/client';
+import { authPlugin } from './http/auth-plugin';
 import { errorHandler, notFoundHandler } from './http/error-handler';
+import { originCheck } from './http/origin-check';
 import { createLogger } from './log';
+import { authRoutes } from './modules/auth/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
+import { resolveAccount } from './modules/files/access';
 import { filesRoutes } from './modules/files/routes';
 import { createFilesService } from './modules/files/service';
 import { healthRoutes, type HealthRoutesOptions } from './modules/health/routes';
@@ -47,7 +51,7 @@ export interface BuildAppOptions {
   /** Where logs go. Defaults to stdout. */
   logDestination?: DestinationStream;
   /**
-   * The database. With it the app serves /api/health, /api/public/* and /media/* (+ /api/files);
+   * The database. With it the app serves everything;
    * without it only /api/health/live (tests of the HTTP layer). The caller owns the connection
    * and closes it.
    */
@@ -90,6 +94,8 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
     reply.header('x-request-id', request.id);
     done();
   });
+  // Every route, also those of later tasks: no request that changes something from another site.
+  app.addHook('onRequest', originCheck(env.PUBLIC_SITE_URL));
 
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler(notFoundHandler);
@@ -110,8 +116,10 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       storage: createLocalStorageDriver(path.resolve(env.UPLOADS_DIR)),
       log: app.log,
     });
-    // /media/* and /api/files/*; private files stay closed until auth arrives (T15).
-    void app.register(filesRoutes, { files });
+    void app.register(authPlugin, { db });
+    void app.register(authRoutes, { db, hmacKey: env.AUTH_HMAC_KEY });
+    // /media/* for everyone; /api/files/* for the account session.
+    void app.register(filesRoutes, { files, resolveActor: resolveAccount });
     void app.register(publicRoutes, { prefix: '/api/public', db, indexable: env.SITE_INDEXABLE });
   }
 

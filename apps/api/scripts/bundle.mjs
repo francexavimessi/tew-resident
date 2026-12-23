@@ -1,7 +1,7 @@
 // Bundles the API entry points into dist/ for `node dist/<entry>.js`.
 // Workspace packages (@tew-resident/*) ship TypeScript source, so they are bundled in.
 // Every other runtime dependency stays external and must be installed next to dist/.
-// T1 builds the server only; T11 adds the worker and CLI entry points.
+// T17 added the CLI (admin-create); T11 and T24 add the worker and more commands.
 import { readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,7 @@ await rm(new URL('../dist', import.meta.url), { recursive: true, force: true });
 
 await build({
   absWorkingDir: root,
-  entryPoints: { server: 'src/server.ts' },
+  entryPoints: { server: 'src/server.ts', cli: 'src/cli.ts' },
   outdir: 'dist',
   bundle: true,
   platform: 'node',

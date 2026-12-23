@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { userRole } from '../../db/schema/enums';
 import type { FileKind } from '../../storage/uploads';
@@ -15,13 +15,21 @@ export interface FileActor {
 }
 
 /**
- * The seam between the files routes and authentication. P1 has no accounts or sessions, so the
- * default finds nobody and every request gets 401. T17 passes a resolver that reads the account
- * session; T22 adds booker sessions (DEPOSIT_SLIP) and T19 PAYMENT_QR rules below.
+ * The seam between the files routes and authentication: who is asking, or null for nobody. The app
+ * uses resolveAccount; T22 adds booker sessions (DEPOSIT_SLIP) and T19 the PAYMENT_QR rules below.
  */
-export type ActorResolver = (request: FastifyRequest) => Promise<FileActor | null>;
+export type ActorResolver = (
+  request: FastifyRequest,
+  reply: FastifyReply,
+) => Promise<FileActor | null>;
 
 export const resolveNoActor: ActorResolver = () => Promise.resolve(null);
+
+/** The account session. Throws UNAUTHENTICATED for a guest, or PASSWORD_CHANGE_REQUIRED. */
+export const resolveAccount: ActorResolver = async (request, reply) => {
+  const { id, role } = await request.server.authenticate(request, reply);
+  return { userId: id, role };
+};
 
 export interface FileAccessSubject {
   kind: FileKind;
