@@ -30,3 +30,6 @@ apps/web/AGENTS.md
 # OS and editor
 .DS_Store
 *.log
+
+# folders of scripts/prod-smoke.sh
+.prod-smoke-*/

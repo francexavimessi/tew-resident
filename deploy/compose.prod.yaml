@@ -1,0 +1,158 @@
+# The production stack: one server, one dorm (plan A6). scripts/deploy.sh starts it from
+# <base>/releases/<sha>/ with the settings of <base>/.env (deploy/.env.production.example).
+# Do not start it by hand; `ps`, `logs`, `exec` and `run --rm` by hand are fine (docs/deploy).
+#
+#   internet :80 :443 -> caddy ─┬─ /api, /media ─> api ─┬─> db
+#                               └─ the rest ─────> web ─┘ (web asks api)     worker ─> db, SMTP
+#
+# There is no `name:` on purpose: whoever starts it must say which project it is (-p).
+#
+# Memory: each container has a limit, so that none can take the others down. Together with the
+# system they fit 2 GB plus swap; hardly any of them uses its limit.
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '5' }
+
+# Our own images need no special rights.
+x-app: &app
+  <<: *service
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+# The API, the worker and the CLI: the same image, settings and pictures.
+x-api: &api
+  <<: *app
+  image: ${IMAGE_PREFIX:?}-api:${IMAGE_TAG:?}
+  environment:
+    NODE_ENV: production
+    # glibc keeps less memory for itself, which is what several pictures at once need.
+    MALLOC_ARENA_MAX: '2'
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    DATABASE_URL: ${DATABASE_URL:-postgres://tew:${POSTGRES_PASSWORD:?}@db:5432/tew_resident}
+    PUBLIC_SITE_URL: https://${DOMAIN:?}
+    # Caddy's address and nobody else's: whoever is listed can claim to be any visitor.
+    TRUSTED_PROXIES: ${STACK_NET:-10.213.90}.10
+    SITE_INDEXABLE: ${SITE_INDEXABLE:-false}
+    SMTP_URL: ${SMTP_URL:?}
+    MAIL_FROM: ${MAIL_FROM:?}
+    MAIL_HOURLY_CAP: ${MAIL_HOURLY_CAP:-200}
+    AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?}
+    TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:?}
+    # CI only. scripts/deploy.sh refuses it on a server.
+    ALLOW_TEST_CAPTCHA: ${ALLOW_TEST_CAPTCHA:-false}
+  volumes:
+    - uploads:/data/uploads
+  depends_on:
+    db: { condition: service_healthy }
+
+services:
+  db:
+    <<: *service
+    image: postgres:17
+    environment:
+      POSTGRES_USER: tew
+      # Read only when the volume is empty; see "เปลี่ยนรหัส" in docs/deploy/README.md.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: tew_resident
+    # Never any `ports`: Docker opens them past the firewall (ufw).
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first start the image runs a temporary server on the Unix socket only.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+      start_interval: 1s
+    stop_grace_period: 60s
+    mem_limit: 512m
+    # When the whole server runs out of memory, something else has to go first.
+    oom_score_adj: -500
+
+  # Never part of `up`: scripts/deploy.sh runs it before it switches to the release, and it runs
+  # the other commands of the CLI, such as the first seed (docs/deploy/README.md).
+  migrate:
+    <<: *api
+    profiles: [tools]
+    command: ['node', 'dist/cli.js', 'migrate']
+    healthcheck: { disable: true }
+    restart: 'no'
+    mem_limit: 512m
+
+  api:
+    <<: *api
+    # Two large photos at once take 400 to 500 MB; with 512m the kernel ended it.
+    mem_limit: 768m
+
+  # Background jobs and all emails. /api/health shows whether it works.
+  worker:
+    <<: *api
+    # Exec form: SIGTERM must reach node. It then finishes its work, for at most 40 s.
+    command: ['node', 'dist/worker.js']
+    stop_grace_period: 50s
+    # The image's check asks the HTTP server, and the worker has none.
+    healthcheck: { disable: true }
+    mem_limit: 384m
+
+  web:
+    <<: *app
+    image: ${IMAGE_PREFIX:?}-web:${IMAGE_TAG:?}
+    environment:
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?}
+      ALLOW_TEST_CAPTCHA: ${ALLOW_TEST_CAPTCHA:-false}
+      API_INTERNAL_URL: http://api:4000
+      PUBLIC_SITE_URL: https://${DOMAIN:?}
+    mem_limit: 384m
+
+  caddy:
+    <<: *service
+    image: caddy:2.11
+    environment:
+      # `www.` only answers with a redirect; it needs a DNS record of its own.
+      SITE_ADDRESS: ${DOMAIN:?}${REDIRECT_WWW:+, www.${DOMAIN}}
+      # Empty: a certificate of Let's Encrypt. `tls internal` for scripts/prod-smoke.sh.
+      TLS_DIRECTIVE: ${TLS_DIRECTIVE:-}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The certificates. Let's Encrypt gives only a few a week for the same name.
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        # TRUSTED_PROXIES of the API.
+        ipv4_address: ${STACK_NET:-10.213.90}.10
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    mem_limit: 128m
+
+networks:
+  default:
+    # Without IPv6 here, every visitor who comes over IPv6 has the address of Docker's own proxy,
+    # and they would share one rate limit. Between the containers IPv4 is used: api listens there.
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: ${STACK_NET:-10.213.90}.0/24
+          # Where the other containers get their addresses, so none can take Caddy's.
+          ip_range: ${STACK_NET:-10.213.90}.128/25
+        - subnet: ${STACK_NET6:-fd5e:7d0a:90}::/64
+
+# `prod` in the names: never the volumes of compose.yaml, also in a project of the same name.
+volumes:
+  pgdata:
+    name: ${COMPOSE_PROJECT_NAME:?}_prod_pgdata
+  uploads:
+    name: ${COMPOSE_PROJECT_NAME:?}_prod_uploads
+  caddy_data:
+    name: ${COMPOSE_PROJECT_NAME:?}_prod_caddy_data
+  caddy_config:
+    name: ${COMPOSE_PROJECT_NAME:?}_prod_caddy_config

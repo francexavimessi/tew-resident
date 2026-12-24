@@ -6,10 +6,10 @@
  *   seed             loads a dorm into an empty database (cli/seed.ts)
  *   admin-create     creates an ADMIN account (cli/admin-create.ts)
  *   jobs run <job>   runs a background job once, now (cli/jobs.ts)
- *
- * T13 adds health-wait here.
+ *   health-wait      waits until this release works (cli/health-wait.ts)
  */
 import { adminCreate } from './cli/admin-create';
+import { healthWait } from './cli/health-wait';
 import { jobs } from './cli/jobs';
 import { migrate } from './cli/migrate';
 import { seed } from './cli/seed';
@@ -19,6 +19,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<number>> = {
   seed: (args) => seed(args),
   'admin-create': (args) => adminCreate(args),
   jobs: (args) => jobs(args),
+  'health-wait': (args) => healthWait(args),
 };
 
 const [name = '', ...args] = process.argv.slice(2);

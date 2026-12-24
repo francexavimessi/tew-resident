@@ -152,6 +152,7 @@ seen() {
 is_logged() { [[ -n $(seen "$1") ]]; }
 # From the web container: from Caddy's and the API's side, any other machine of the network.
 from_web() {
+  # shellcheck disable=SC2016 # JavaScript.
   compose exec -T web node -e '
     const [url, forged] = process.argv.slice(1);
     const headers = { "x-forwarded-for": forged, "x-real-ip": forged, forwarded: `for=${forged}` };

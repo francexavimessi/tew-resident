@@ -1,0 +1,418 @@
+#!/usr/bin/env bash
+# Smoke test of the production stack (plan T13): deploys it with scripts/deploy.sh into a temporary
+# folder and a project of its own, with a certificate that Caddy signs itself, checks it from the
+# outside, lets deployments fail, rolls back, and removes everything again, also after a failure.
+#
+#   scripts/smoke.sh && scripts/prod-smoke.sh
+#
+#   SMOKE_PROJECT     compose project: `tew-smoke-prod` (the default), or another `tew-smoke-<name>`
+#   SMOKE_IMAGES      the images to test, without `-api:local` and `-web:local` (tew-smoke)
+#   SMOKE_HTTP_PORT, SMOKE_HTTPS_PORT   where the site is published on 127.0.0.1 (18180, 18443)
+#   SMOKE_NET, SMOKE_NET6               start of its networks (10.213.82, fd5e:7d0a:82)
+#   SMOKE_KEEP=1      leave the stack and its folder at the end, to look at them
+#
+# Needs docker compose, curl and jq, and the two images, which scripts/smoke.sh leaves behind. The
+# folder is made in the repository, because Colima shares only the home folder with containers.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROJECT=${SMOKE_PROJECT:-tew-smoke-prod}
+# `down -v` below deletes the database of this project, so only names that are never a real stack.
+if [[ ! $PROJECT =~ ^tew-smoke(-[a-z0-9]+)+$ ]]; then
+  echo "prod-smoke: refusing project \"$PROJECT\": the name must be tew-smoke-<name>" >&2
+  exit 2
+fi
+IMAGES=${SMOKE_IMAGES:-tew-smoke}
+for app in api web; do
+  docker image inspect "$IMAGES-$app:local" >/dev/null 2>&1 || {
+    echo "prod-smoke: there is no image $IMAGES-$app:local. Run scripts/smoke.sh first" >&2
+    exit 2
+  }
+done
+
+DOMAIN=dorm.example.com
+HTTP=127.0.0.1:${SMOKE_HTTP_PORT:-18180}
+HTTPS=127.0.0.1:${SMOKE_HTTPS_PORT:-18443}
+NET=${SMOKE_NET:-10.213.82}
+NET6=${SMOKE_NET6:-fd5e:7d0a:82}
+# Releases: the same images under other shas.
+FIRST=$(printf 'a%039d' 1)
+SECOND=$(printf 'b%039d' 2)
+BROKEN=$(printf 'c%039d' 3)
+EXTRA=$(printf 'd%039d' 4)
+
+BASE=$(mktemp -d "$PWD/.prod-smoke-XXXXXX")
+BASE=$(cd "$BASE" && pwd -P)
+WORK=$BASE/smoke
+BODY=$WORK/body
+mkdir "$WORK"
+export TEW_BASE=$BASE TEW_PROJECT=$PROJECT TEW_SOURCE=$PWD
+
+say() { printf 'prod-smoke: %s\n' "$*"; }
+fail() {
+  printf 'prod-smoke: FAILED: %s\n' "$*" >&2
+  exit 1
+}
+compose() { docker compose -p "$PROJECT" -f deploy/compose.prod.yaml --env-file "$BASE/.env" "$@"; }
+
+finish() {
+  local code=$?
+  trap - EXIT INT TERM
+  if [[ ! -f $BASE/.env ]]; then
+    rm -rf "$BASE"
+    exit "$code"
+  fi
+  if [[ $code -ne 0 ]]; then
+    compose ps -a >&2 || true
+    compose logs --no-color --tail 40 >&2 || true
+    tail -n 40 "$BASE"/logs/*.log >&2 || true
+  fi
+  if [[ ${SMOKE_KEEP:-} == 1 ]]; then
+    say "left running from $BASE; remove it with: docker compose -p $PROJECT -f deploy/compose.prod.yaml --env-file $BASE/.env down -v"
+  else
+    if ! compose down -v --remove-orphans >"$WORK/down" 2>&1; then
+      cat "$WORK/down" >&2
+      [[ $code -ne 0 ]] || code=1
+    fi
+    for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA"; do
+      docker image rm "$PROJECT-api:$sha" "$PROJECT-web:$sha" >/dev/null 2>&1 || true
+    done
+    rm -rf "$BASE"
+  fi
+  [[ $code -ne 0 ]] || say "passed in ${SECONDS}s"
+  exit "$code"
+}
+
+until_ok() {
+  local deadline=$((SECONDS + $1)) what=$2
+  shift 2
+  until "$@"; do
+    [[ $SECONDS -lt $deadline ]] || fail "$what"
+    sleep 0.5
+  done
+}
+
+# site <url> [curl options]: sets STATUS, the body goes to $BODY and the headers to $WORK/headers.
+site() {
+  local url=$1
+  shift
+  STATUS=$(curl -sS --insecure --max-time 60 -o "$BODY" -D "$WORK/headers" -w '%{http_code}' \
+    --connect-to "$DOMAIN:80:$HTTP" --connect-to "$DOMAIN:443:$HTTPS" \
+    --connect-to "www.$DOMAIN:443:$HTTPS" "$@" "$url") || fail "$url: no answer"
+}
+header() { tr -d '\r' <"$WORK/headers" | sed -nE "s/^$1: //Ip" | tail -n 1; }
+has_header() { [[ $(header "$1") == "$2" ]] || fail "$3: $1 is \"$(header "$1")\", not \"$2\""; }
+is_up() {
+  site "https://$DOMAIN/api/health"
+  [[ $STATUS == 200 ]] || fail "$1: /api/health is $STATUS"
+  site "https://$DOMAIN/rooms"
+  [[ $STATUS == 200 ]] || fail "$1: /rooms is $STATUS"
+}
+runs() {
+  local images
+  images=$(compose ps -q api worker web | xargs docker inspect -f '{{.Config.Image}}' | sort -u | tr '\n' ' ')
+  [[ $images == "$PROJECT-api:$1 $PROJECT-web:$1 " ]] || fail "$images runs, not $1"
+  [[ $(<"$BASE/.deployed-tag") == "$1" ]] || fail ".deployed-tag is not $1"
+  [[ $(readlink "$BASE/current") == "releases/$1" ]] || fail "current is not $1"
+  grep -qx "IMAGE_TAG=$1" "$BASE/.env" || fail "IMAGE_TAG of .env is not $1"
+}
+set_env() {
+  local name=$1 value=$2
+  { grep -v "^$name=" "$BASE/.env" || true; echo "$name=$value"; } >"$WORK/env"
+  cat "$WORK/env" >"$BASE/.env"
+}
+# ends_with <code> <what> <command...>: what it printed is in $WORK/output.
+ends_with() {
+  local expected=$1 what=$2 code=0
+  shift 2
+  "$@" >"$WORK/output" 2>&1 || code=$?
+  [[ $code == "$expected" ]] || { cat "$WORK/output" >&2; fail "$what: exit $code, not $expected"; }
+}
+says() { grep -q "$1" "$WORK/output" || { cat "$WORK/output" >&2; fail "$2"; }; }
+
+# --- A wrong machine ----------------------------------------------------------------------------
+# With a `docker` that only writes down that it was called.
+
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+umask 077
+
+mkdir "$WORK/bin" "$WORK/empty"
+printf '#!/bin/sh\necho "$@" >>"%s"\n' "$WORK/docker-calls" >"$WORK/bin/docker"
+chmod +x "$WORK/bin/docker"
+: >"$WORK/docker-calls"
+for script in deploy.sh rollback.sh; do
+  # The real project name, without the folder of a server. On macOS the system is reason enough.
+  for project in tew-resident tew-smoke-wrong; do
+    for base in "$WORK/missing" "$WORK/empty"; do
+      ends_with 2 "$script as $project in $base" env PATH="$WORK/bin:$PATH" TEW_PROJECT=$project \
+        TEW_BASE="$base" "scripts/$script" "$FIRST"
+      says 'refused, nothing was changed' "$script does not say that it refused"
+    done
+  done
+done
+ends_with 2 'deploy.sh without a full sha' env PATH="$WORK/bin:$PATH" scripts/deploy.sh main
+[[ ! -s $WORK/docker-calls ]] || fail "a refused script called docker: $(cat "$WORK/docker-calls")"
+[[ -z $(ls -A "$WORK/empty") ]] || fail 'a refused script wrote something'
+say 'refuses a wrong machine'
+
+# --- The settings, as docs/deploy/README.md says ------------------------------------------------
+
+cp deploy/.env.production.example "$BASE/.env"
+chmod 644 "$BASE/.env"
+password=$(openssl rand -hex 24)
+set_env IMAGE_PREFIX "$PROJECT"
+# deploy.sh writes the real one; `compose` here needs one before that.
+set_env IMAGE_TAG none
+set_env POSTGRES_PASSWORD "$password"
+set_env AUTH_HMAC_KEY "$(openssl rand -hex 32)"
+# Cloudflare's public test keys, and a mail server that does not exist.
+set_env TURNSTILE_SITE_KEY 1x00000000000000000000AA
+set_env TURNSTILE_SECRET_KEY 1x0000000000000000000000000000000AA
+set_env ALLOW_TEST_CAPTCHA true
+set_env TLS_DIRECTIVE "'tls internal'"
+set_env HTTP_PORT "$HTTP"
+set_env HTTPS_PORT "$HTTPS"
+set_env STACK_NET "$NET"
+set_env STACK_NET6 "$NET6"
+
+compose down -v --remove-orphans >/dev/null 2>&1 || true
+ends_with 2 'deploy.sh with a CHANGE_ME' scripts/deploy.sh "$FIRST"
+says 'CHANGE_ME.*: SMTP_URL' 'deploy.sh does not name the setting that is missing'
+set_env SMTP_URL smtp://127.0.0.1:1025
+compose --profile '*' config -q
+for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA"; do
+  docker tag "$IMAGES-api:local" "$PROJECT-api:$sha"
+  docker tag "$IMAGES-web:local" "$PROJECT-web:$sha"
+done
+
+# Somebody else's container with our name, such as the development stack.
+docker create --name "$PROJECT-db-1" caddy:2.11 >/dev/null
+ends_with 2 'deploy.sh beside another stack' scripts/deploy.sh "$FIRST"
+says 'Another stack uses the project' 'deploy.sh does not say why it refused'
+docker rm "$PROJECT-db-1" >/dev/null
+say 'refuses missing settings and the containers of another stack'
+
+# --- The first deployment -----------------------------------------------------------------------
+
+scripts/deploy.sh "$FIRST"
+runs "$FIRST"
+[[ -n $(find "$BASE/.env" -perm 600) && -n $(find "$BASE/.env.deployed" -perm 600) ]] ||
+  fail '.env does not have mode 600'
+compose run --rm -T migrate node dist/cli.js seed --config seed/dorm.example.json >"$WORK/seed" 2>&1 ||
+  fail "seed: $(tail -n 3 "$WORK/seed")"
+is_up 'after the first deployment'
+say "deployed after ${SECONDS}s"
+
+# --- HTTPS and headers --------------------------------------------------------------------------
+
+site "http://$DOMAIN/rooms?a=1"
+[[ $STATUS == 308 ]] || fail "http: $STATUS"
+has_header location "https://$DOMAIN/rooms?a=1" http
+site "https://www.$DOMAIN/rooms?a=1"
+[[ $STATUS == 301 ]] || fail "www: $STATUS"
+has_header location "https://$DOMAIN/rooms?a=1" www
+
+for path in / /api/health; do
+  site "https://$DOMAIN$path"
+  has_header strict-transport-security 'max-age=31536000; includeSubDomains' "$path"
+  has_header x-content-type-options nosniff "$path"
+  has_header referrer-policy strict-origin-when-cross-origin "$path"
+  [[ $(header permissions-policy) == *camera=* ]] || fail "$path: no Permissions-Policy"
+done
+jq -e '.status == "ok" and .db == "ok" and .jobs == "ok"' "$BODY" >/dev/null || fail '/api/health is not ok'
+
+# The same list as robots.txt.
+private=$(sed -n '/DISALLOWED_PATHS = \[/,/\]/s/^ *'"'"'\(.*\)'"'"',$/\1/p' apps/web/src/lib/seo/noindex.ts)
+[[ $(wc -l <<<"$private") -ge 10 ]] || fail 'DISALLOWED_PATHS was not found in noindex.ts'
+while IFS= read -r path; do
+  site "https://$DOMAIN${path/\*/101}"
+  has_header x-robots-tag 'noindex, nofollow' "$path"
+done <<<"$private"
+site "https://$DOMAIN/admin/rooms"
+has_header x-robots-tag 'noindex, nofollow' /admin/rooms
+for path in / /rooms /rooms/101 /privacy /media/placeholder/w480; do
+  site "https://$DOMAIN$path"
+  [[ $STATUS == 200 ]] || fail "$path: $STATUS"
+  has_header x-robots-tag '' "$path"
+done
+has_header content-security-policy sandbox /media/placeholder/w480
+
+# The API's own, stricter headers get through.
+site "https://$DOMAIN/api/files/00000000-0000-4000-8000-000000000000"
+has_header content-security-policy sandbox /api/files
+has_header cache-control 'private, no-store' /api/files
+has_header x-robots-tag noindex /api/files
+[[ $(grep -ci '^x-robots-tag:' "$WORK/headers") == 1 ]] || fail '/api/files: two X-Robots-Tag'
+say 'https, redirects and headers are ok'
+
+# --- Uploads ------------------------------------------------------------------------------------
+
+admin_password=$(openssl rand -hex 12)
+echo "$admin_password" | compose exec -T api node dist/cli.js admin-create --email admin@dorm.example.com \
+  >"$WORK/admin" 2>&1 || fail "admin-create: $(cat "$WORK/admin")"
+# The cookie is for https only: the API has to know that Caddy got the request over https.
+jq -n --arg password "$admin_password" '{email: "admin@dorm.example.com", $password}' >"$WORK/login"
+site "https://$DOMAIN/api/auth/login" -c "$WORK/cookies" -H "Origin: https://$DOMAIN" \
+  -H 'Content-Type: application/json' --data @"$WORK/login"
+[[ $STATUS == 200 ]] || fail "login: $STATUS"
+grep -qi '^set-cookie: __Host-.*secure' "$WORK/headers" || fail 'the session cookie is not for https only'
+
+# A picture of exactly 5 MB, the most that the API takes: a small one with comments in it.
+compose exec -T api node -e '
+  const sharp = require("sharp");
+  sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#369" } }).jpeg().toBuffer()
+    .then((picture) => {
+      const parts = [picture.subarray(0, 2)];
+      for (let left = 5_242_880 - picture.length; left > 0; ) {
+        let size = Math.min(left, 65_000);
+        if (left - size > 0 && left - size < 4) size -= 4;
+        const part = Buffer.alloc(size, 32);
+        part.writeUInt16BE(0xfffe, 0);
+        part.writeUInt16BE(size - 2, 2);
+        parts.push(part);
+        left -= size;
+      }
+      process.stdout.write(Buffer.concat([...parts, picture.subarray(2)]));
+    });
+' >"$WORK/picture.jpg"
+[[ $(wc -c <"$WORK/picture.jpg") -eq 5242880 ]] || fail 'the test picture does not have 5 MB'
+upload() {
+  site "https://$DOMAIN/api/admin/settings/hero-images" -b "$WORK/cookies" -H "Origin: https://$DOMAIN" \
+    -F altText=Test -F "file=@$1;type=image/jpeg"
+}
+upload "$WORK/picture.jpg"
+[[ $STATUS == 200 ]] || fail "a picture of 5 MB: $STATUS $(head -c 300 "$BODY")"
+head -c 6100000 /dev/zero >"$WORK/large.jpg"
+upload "$WORK/large.jpg"
+[[ $STATUS == 413 ]] || fail "a file of 6.1 MB: $STATUS"
+[[ ! -s $BODY ]] || fail 'a file of 6.1 MB reached the API; Caddy has to refuse it'
+say 'login works, 5 MB pass, more than 6 MB do not'
+
+# --- Who the API thinks is asking ---------------------------------------------------------------
+
+FORGED=203.0.113.7
+container() { docker inspect -f "{{range .NetworkSettings.Networks}}{{.$2}}{{end}}" "$(compose ps -q "$1")"; }
+# seen <name>: the API's log line for /api/smoke-<name>.
+seen() {
+  compose logs --no-color --no-log-prefix api | grep -F "\"url\":\"/api/smoke-$1\"" | grep -F remoteAddress |
+    head -n 1
+}
+is_logged() { [[ -n $(seen "$1") ]]; }
+seen_ip() { seen "$1" | jq -r .req.remoteAddress; }
+# From the web container, another machine for Caddy and the API: <url> <host header>.
+from_web() {
+  # shellcheck disable=SC2016 # JavaScript.
+  compose exec -T web node -e '
+    const [url, host, forged] = process.argv.slice(1);
+    const headers = { host, "x-forwarded-for": forged, "x-real-ip": forged, forwarded: `for=${forged}`,
+      "x-request-id": "forged" };
+    const { get } = require(url.startsWith("https") ? "node:https" : "node:http");
+    get(url, { headers, servername: host, rejectUnauthorized: false }, (answer) =>
+      process.exit(answer.statusCode === 404 ? 0 : 1));
+  ' "$1" "$DOMAIN" "$FORGED" || fail "no 404 from $1"
+}
+web4=$(container web IPAddress)
+web6=$(container web GlobalIPv6Address)
+[[ $(container caddy IPAddress) == "$NET.10" ]] || fail "caddy does not have the address $NET.10"
+[[ $web6 == "$NET6"* ]] || fail "no IPv6 between the containers: \"$web6\""
+site "https://$DOMAIN/api/smoke-host" -H "X-Forwarded-For: $FORGED" -H 'X-Request-Id: forged'
+request_id=$(header x-request-id)
+from_web "https://$NET.10/api/smoke-v4"
+from_web "https://[$(container caddy GlobalIPv6Address)]/api/smoke-v6"
+from_web http://api:4000/api/smoke-direct
+for name in host v4 v6 direct; do until_ok 10 "the API did not log /api/smoke-$name" is_logged "$name"; done
+[[ $(seen_ip host) != "$FORGED" ]] || fail 'the API believes a forged X-Forwarded-For that came through Caddy'
+[[ $(seen_ip host) != "$NET.10" ]] || fail 'every visitor has the address of Caddy (TRUSTED_PROXIES)'
+[[ $(seen_ip v4) == "$web4" ]] || fail "through Caddy the API sees $(seen_ip v4), not $web4"
+[[ $(seen_ip v6) == "$web6" ]] || fail "through Caddy the API sees $(seen_ip v6), not the IPv6 client $web6"
+[[ $(seen_ip direct) == "$web4" ]] || fail 'the API believes X-Forwarded-For from a container that is not Caddy'
+[[ $request_id =~ ^[0-9a-f-]{36}$ ]] || fail "Caddy did not replace X-Request-Id: \"$request_id\""
+say 'forged headers are not believed, over IPv4 and IPv6'
+
+# --- Logs ---------------------------------------------------------------------------------------
+
+site "https://$DOMAIN/admin/users?q=secret-query" -H 'Referer: https://dorm.example.com/admin/users?q=secret-referer'
+site "https://$DOMAIN/api/smoke-query?q=secret-query" -H 'Referer: https://dorm.example.com/?q=secret-referer'
+# An error of Caddy itself is logged in another way.
+compose stop api >/dev/null 2>&1
+site "https://$DOMAIN/api/smoke-down?q=secret-query" -H 'Referer: https://dorm.example.com/?q=secret-referer'
+[[ $STATUS == 502 ]] || fail "without the API: $STATUS"
+compose start api >/dev/null 2>&1
+caddy_logs() { compose logs --no-color --no-log-prefix caddy >"$WORK/caddy.log" 2>&1; }
+down_is_logged() { caddy_logs && [[ $(grep -c '"/api/smoke-down"' "$WORK/caddy.log") -ge 2 ]]; }
+until_ok 10 'Caddy did not log the request and its error' down_is_logged
+grep -q '"level":"error".*"/api/smoke-down"' "$WORK/caddy.log" || fail 'Caddy did not log its error'
+grep -q "$request_id" "$WORK/caddy.log" || fail 'the log of Caddy does not have the request id of the API'
+! grep -E 'secret-(query|referer)|a=1' "$WORK/caddy.log" || fail 'the log of Caddy has a query string'
+compose logs --no-color api worker web >"$WORK/app.log" 2>&1
+! grep -qF -e "$password" -e "$admin_password" "$WORK/app.log" "$WORK/caddy.log" "$BASE"/logs/*.log ||
+  fail 'a log has a password'
+say 'logs have no query strings'
+
+# --- The containers -----------------------------------------------------------------------------
+
+for service in db api worker web caddy; do
+  id=$(compose ps -q "$service")
+  [[ $(docker inspect -f '{{.HostConfig.Memory}}' "$id") -gt 0 ]] || fail "$service has no memory limit"
+  ports=$(docker inspect -f '{{range $port, $to := .NetworkSettings.Ports}}{{range $to}}{{$port}} {{end}}{{end}}' "$id")
+  [[ $service == caddy || -z $ports ]] || fail "$service is published on this machine: $ports"
+done
+# On a machine where nothing else has it.
+if [[ -z $(docker ps -q --filter publish=5432) ]] && (: </dev/tcp/127.0.0.1/5432) 2>/dev/null; then
+  fail 'port 5432 is open'
+fi
+say 'the database is not reachable from outside, every container has a memory limit'
+
+# --- Deployments that fail ----------------------------------------------------------------------
+
+until_ok 60 'the API did not come back' curl -sf --insecure --max-time 5 -o /dev/null \
+  --connect-to "$DOMAIN:443:$HTTPS" "https://$DOMAIN/api/health"
+cp "$BASE/.env" "$WORK/env.good"
+goes_back() {
+  says "$FIRST runs again" "$1: deploy.sh does not say that it went back"
+  cmp -s "$WORK/env.good" "$BASE/.env" || fail "$1: .env was not restored"
+  [[ -n $(find "$BASE/.env" -perm 600) ]] || fail "$1: .env does not have mode 600"
+  runs "$FIRST"
+  is_up "$1"
+}
+
+set_env DATABASE_URL postgres://tew:wrong@db:5432/tew_resident
+ends_with 1 'a wrong DATABASE_URL' scripts/deploy.sh "$SECOND"
+says 'FAILED .*migrating' 'a wrong DATABASE_URL did not stop at the migration'
+goes_back 'a wrong DATABASE_URL'
+dump=$(ls "$BASE"/backups/predeploy-*.dump)
+compose exec -T db pg_restore --list <"$dump" | grep 'TABLE DATA public rooms' >/dev/null ||
+  fail 'the dump from before the deployment does not have the rooms'
+
+# The migration works, and then the API does not start.
+set_env SMTP_URL not-a-url
+ends_with 1 'a wrong SMTP_URL' scripts/deploy.sh "$SECOND"
+says 'FAILED .*starting' 'a wrong SMTP_URL did not stop at the start'
+goes_back 'a wrong SMTP_URL'
+
+# The API is well, and /api/health still shows the work of the worker before.
+mkdir -p "$WORK/broken/deploy" "$WORK/extra/deploy"
+cp deploy/Caddyfile "$WORK/broken/deploy/"
+cp deploy/Caddyfile "$WORK/extra/deploy/"
+sed 's|dist/worker.js|dist/missing.js|' deploy/compose.prod.yaml >"$WORK/broken/deploy/compose.prod.yaml"
+ends_with 1 'a worker that does not start' env TEW_SOURCE="$WORK/broken" scripts/deploy.sh "$BROKEN"
+says 'the worker does not stay up' 'the broken worker was not noticed'
+goes_back 'a worker that does not start'
+say 'three deployments that failed went back by themselves'
+
+# --- Rolling back -------------------------------------------------------------------------------
+
+awk '{ print } /^services:/ { print "  extra:\n    image: caddy:2.11" }' deploy/compose.prod.yaml \
+  >"$WORK/extra/deploy/compose.prod.yaml"
+TEW_SOURCE=$WORK/extra scripts/deploy.sh "$EXTRA"
+runs "$EXTRA"
+has_extra() { docker ps -a --format '{{.Names}}' | grep -x "$PROJECT-extra-1" >/dev/null; }
+has_extra || fail 'the added service does not run'
+scripts/rollback.sh
+runs "$FIRST"
+is_up 'after the rollback'
+if has_extra; then fail 'the added service is still there after the rollback'; fi
+[[ ! -e $BASE/.deploy-lock ]] || fail 'the lock was left behind'
+say 'rollback.sh went back and removed the added service'

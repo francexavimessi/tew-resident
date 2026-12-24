@@ -1,14 +1,68 @@
 # The one door to the site, for the local stack and for production (plan A6). SITE_ADDRESS says
-# where: `:8080` (compose.yaml, plain http) or a domain, for which Caddy gets a certificate.
+# where: `:8080` (compose.yaml, plain http) or a domain (compose.prod.yaml), for which Caddy gets a
+# certificate and sends http to https by itself.
+{
+	servers {
+		timeouts {
+			read_header 60s
+			# The whole request. Longer than the 185 s the API gives an upload on a slow phone, so that
+			# the API is the one to answer.
+			read_body 200s
+		}
+	}
+
+	# All logs, also the errors: without query strings (/admin/users?q= may be an email or a phone
+	# number) and without headers (Referer repeats the query string).
+	log {
+		output stdout
+		format filter {
+			request>uri regexp \?.* ""
+			request>headers delete
+			resp_headers delete
+			wrap json
+		}
+	}
+}
+
 {$SITE_ADDRESS} {
+	{$TLS_DIRECTIVE}
+	log
+	log_append request_id {http.request.uuid}
+
+	# `?` keeps what the app has set itself, such as the stricter headers of /api/files.
+	header {
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy strict-origin-when-cross-origin
+		?Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=(), usb=()"
+	}
+	@https protocol https
+	header @https Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+	# DISALLOWED_PATHS of apps/web/src/lib/seo/noindex.ts; scripts/prod-smoke.sh compares them.
+	@private path /admin /admin/* /resident /resident/* /my /my/* /api /api/* /login /forgot-password /reset-password /set-password /change-password /verify /visit /rooms/*/book
+	header @private ?X-Robots-Tag "noindex, nofollow"
+
+	@www header_regexp www Host ^www\.(.+)$
+	redir @www https://{re.www.1}{uri} permanent
+
+	# A picture or slip has at most 5 MB; the API has the exact limits.
+	request_body {
+		max_size 6MB
+	}
+
 	# The API reads the visitor's address, host and protocol from X-Forwarded-For, -Host and -Proto.
 	# Caddy sets all three itself and drops what the client sent, because no `trusted_proxies` is
-	# configured: do not add it unless another proxy stands in front. scripts/smoke.sh checks this.
+	# configured: do not add it unless another proxy stands in front. scripts/smoke.sh and
+	# scripts/prod-smoke.sh check this.
 	@api path /api /api/* /media /media/*
 	handle @api {
-		reverse_proxy api:4000
+		reverse_proxy api:4000 {
+			header_up X-Request-Id {http.request.uuid}
+		}
 	}
 	handle {
-		reverse_proxy web:3000
+		reverse_proxy web:3000 {
+			header_up X-Request-Id {http.request.uuid}
+		}
 	}
 }

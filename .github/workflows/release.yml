@@ -1,5 +1,5 @@
 # A push to main: every check of ci.yml, then the two images that those checks tested go to
-# ghcr.io/<owner>/tew-resident-{api,web}:<sha>. A server gets them with scripts/deploy.sh (T13).
+# ghcr.io/<owner>/tew-resident-{api,web}:<sha>. A server gets them with scripts/deploy.sh.
 name: release
 
 on:

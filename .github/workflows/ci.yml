@@ -162,7 +162,10 @@ jobs:
         env:
           SEED_CONFIG: seed/dorm.alt.json
         run: scripts/smoke.sh
-      # T13 adds the checks of the production compose file and its smoke test here.
+      - run: scripts/check-docs.sh
+      # Deploys the images of the last run to a production stack, with failures and a rollback. It
+      # also checks deploy/compose.prod.yaml with `config -q`.
+      - run: scripts/prod-smoke.sh
       # `lighthouse` measures these very images, and release.yml publishes them. In the cache and not
       # an artifact: artifacts count against the storage of the account, and these are large.
       - run: docker save -o images.tar tew-smoke-api:local tew-smoke-web:local

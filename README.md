@@ -46,8 +46,13 @@ apps/web                Next.js App Router — ไม่เข้าถึง DB
 packages/shared         โค้ดที่ web และ api ใช้ร่วมกัน (เช่น money.ts) เป็น TypeScript source ไม่ต้อง build
 compose.yaml            stack บนเครื่องครบชุด: db, mailpit, migrate, api, worker, web, caddy
 deploy/Caddyfile        เส้นทางของ Caddy ใช้ร่วมกันทั้งบนเครื่องและ production
+deploy/compose.prod.yaml  stack ของ production รันด้วย scripts/deploy.sh บน server เท่านั้น
 scripts/smoke.sh        ทดสอบ stack ทั้งชุดใน project แยก แล้วลบทิ้งเอง
+scripts/prod-smoke.sh   ทดสอบ stack ของ production การ deploy ที่ล้ม และ rollback แบบเดียวกัน
+docs/deploy/            คู่มือ deploy
 ```
+
+**จะ deploy ขึ้น server ให้เริ่มที่ [docs/deploy/README.md](docs/deploy/README.md)**
 
 ## รันทั้งระบบด้วยคำสั่งเดียว
 
@@ -106,6 +111,8 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 `scripts/smoke.sh` (ต้องมี `curl` และ `jq`) build image, เริ่ม stack จากศูนย์ใน project `tew-smoke` ที่ `http://localhost:18080`, ตรวจ health, งานเบื้องหลัง, จำนวนห้อง, หน้าเว็บ, รูป และการปลอม `X-Forwarded-For` แล้วลบ container, network และ volume ของตัวเองเสมอ รันข้าง stack ที่ใช้งานอยู่ได้ ไม่รับชื่อ project อื่นนอกจาก `tew-smoke` หรือ `tew-smoke-<ชื่อ>` ตัวเลือกอยู่ที่หัวไฟล์
 
+`scripts/prod-smoke.sh` ใช้ image ที่ `scripts/smoke.sh` build ไว้ (รันต่อกัน) deploy stack ของ production ด้วย `scripts/deploy.sh` ลงโฟลเดอร์ชั่วคราวใน project `tew-smoke-prod` ที่ `https://127.0.0.1:18443` ด้วย certificate ที่ Caddy ออกเอง ตรวจ HTTPS, header, ขนาดไฟล์, log, การปลอม IP, การ deploy ที่ล้มแล้วถอยกลับเอง และ `scripts/rollback.sh` แล้วลบทุกอย่างของตัวเอง
+
 ## คำสั่ง
 
 รันจาก root ของ repo
@@ -132,15 +139,15 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 ทุก push รันการตรวจทั้งหมดใน `.github/workflows/ci.yml` และ push ใหม่ยกเลิกรอบเก่าของ branch เดียวกัน
 
-| Job            | ตรวจอะไร                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` |
-| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                            |
-| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                      |
-| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                            |
-| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                       |
-| `docker`       | build image ทั้งสองแล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ                                              |
-| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`      |
+| Job            | ตรวจอะไร                                                                                                    |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`         |
+| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                                    |
+| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                              |
+| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                                    |
+| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                               |
+| `docker`       | build image ทั้งสองแล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ, `scripts/check-docs.sh` และ `scripts/prod-smoke.sh` |
+| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`              |
 
 - เมื่อ `e2e` หรือ `lighthouse` ไม่ผ่าน ดาวน์โหลด report ได้จากหน้า run (เก็บ 7 วัน) เปิด trace ด้วย `pnpm --filter @tew-resident/e2e exec playwright show-trace <trace.zip>`
 - PR จาก branch ใน repo นี้ใช้ผลจาก push ไม่รันซ้ำ ส่วน PR จาก fork รันผ่าน `pull-request.yml`

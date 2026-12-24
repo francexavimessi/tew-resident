@@ -28,7 +28,7 @@ updates:
 
   # Caddy and Mailpit. A new major of PostgreSQL cannot read the data of the old one.
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/, /deploy]
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
     ignore:
