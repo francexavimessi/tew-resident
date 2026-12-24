@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import {
   createAdmin,
@@ -19,6 +19,7 @@ import {
 } from './support/bookings.ts';
 import { withE2eDb } from './support/db.ts';
 import { linkIn, waitForMail } from './support/mailpit.ts';
+import { test } from './support/test.ts';
 import {
   askToVisit,
   cancelGuestVisits,

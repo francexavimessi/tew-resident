@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page } from '@playwright/test';
 
 import type { Dashboard } from '../packages/shared/src/schemas/dashboard.ts';
 import type { AdminFloorPlan } from '../packages/shared/src/schemas/rooms.ts';
@@ -14,6 +14,7 @@ import {
 import { publicRooms } from './support/api.ts';
 import { withE2eDb } from './support/db.ts';
 import { expectedDorm } from './support/seed-config.ts';
+import { test } from './support/test.ts';
 
 /**
  * The back office of the rooms (T27). Everything happens on two floors of its own, above those of

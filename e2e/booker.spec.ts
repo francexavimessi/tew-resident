@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import { createAdmin, newEmail, signedInClient } from './support/accounts.ts';
 import {
@@ -12,6 +12,7 @@ import {
   heading,
 } from './support/bookings.ts';
 import { linkIn, mailsTo, waitForMail } from './support/mailpit.ts';
+import { test } from './support/test.ts';
 
 let admin: APIRequestContext;
 test.beforeAll(async () => {

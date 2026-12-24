@@ -12,4 +12,5 @@ jobs:
     if: github.event.pull_request.head.repo.full_name != github.repository
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/ci.yml

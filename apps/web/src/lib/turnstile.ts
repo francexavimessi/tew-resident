@@ -2,9 +2,8 @@
  * Cloudflare Turnstile in the browser, rendered explicitly:
  * https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/
  *
- * The script must come from Cloudflare itself; a copy of it stops working when they change it. A
- * Content-Security-Policy has to allow https://challenges.cloudflare.com in script-src and
- * frame-src (T34).
+ * The script must come from Cloudflare itself; a copy of it stops working when they change it. The
+ * Content-Security-Policy allows it (security-policy.ts).
  */
 
 /** The options of `turnstile.render` that this site uses. */

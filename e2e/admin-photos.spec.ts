@@ -4,7 +4,6 @@ import {
   expect,
   type Locator,
   type Page,
-  test,
 } from '@playwright/test';
 
 import type { AdminPhoto } from '../packages/shared/src/schemas/photos.ts';
@@ -22,6 +21,7 @@ import {
   withGps,
 } from './support/pictures.ts';
 import { expectedDorm } from './support/seed-config.ts';
+import { test } from './support/test.ts';
 
 /**
  * Photos and room types (T28), on a type, a floor and two rooms that the first test makes on the

@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import type { Settings } from '../packages/shared/src/schemas/settings.ts';
 import {
@@ -13,6 +13,7 @@ import { book, changeSettings, forgetRequests, freeRooms } from './support/booki
 import { withE2eDb } from './support/db.ts';
 import { waitForMail } from './support/mailpit.ts';
 import { drawJpeg } from './support/pictures.ts';
+import { test } from './support/test.ts';
 import { askToVisit, cancelGuestVisits, visitSlots } from './support/visits.ts';
 
 /** What the dorm hears about a booking or a viewing: the bell and an email (AC-32). */

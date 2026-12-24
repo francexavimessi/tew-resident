@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Browser, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Page } from '@playwright/test';
 
 import { createAdmin, newEmail, signedInClient } from './support/accounts.ts';
 import { allRooms, publicRoom } from './support/api.ts';
@@ -12,6 +12,7 @@ import {
   heading,
 } from './support/bookings.ts';
 import { linkIn, waitForMail } from './support/mailpit.ts';
+import { test } from './support/test.ts';
 import {
   askToVisit,
   cancelGuestVisits,

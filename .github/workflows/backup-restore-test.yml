@@ -15,6 +15,8 @@ on:
       - scripts/backup-restore-test.sh
       - scripts/deploy.sh
       - scripts/release-lib.sh
+      - scripts/reset-to-empty.sh
+      - scripts/reset-to-empty.sql
       - .github/workflows/backup-restore-test.yml
   # Only from forks; a branch of this repo had its push.
   pull_request:

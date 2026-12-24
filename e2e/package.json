@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "e2e": "node support/prepare-web.ts && playwright test",
+    "e2e:prod-like": "playwright test --config playwright.prod-like.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Checks that the deployment guide is complete (AC-28, AC-29, AC-31, AC-38), and that it and
+# Checks that the deployment guide is complete (AC-28, AC-29, AC-31, AC-38, AC-50), and that it and
 # deploy/.env.production.example still fit the repository. Runs in CI; needs nothing but bash.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 GUIDE=docs/deploy/README.md
 BOOTSTRAP=docs/deploy/server-bootstrap.md
+EMAIL=docs/deploy/email-deliverability.md
+GO_LIVE=docs/deploy/go-live-checklist.md
 EXAMPLE=deploy/.env.production.example
 problems=0
 problem() {
@@ -29,6 +31,7 @@ Hosting ที่แนะนำ
 Deploy ครั้งแรก
 อัปเดตเป็นเวอร์ชันใหม่
 Rollback
+Rollback ไปเวอร์ชันที่ไม่มี worker
 Backup และ restore
 ตั้งค่า backup
 รู้ได้อย่างไรว่า backup ยังทำงาน
@@ -39,6 +42,8 @@ Restore จากสำเนา
 เฝ้าดูพื้นที่ disk
 Secrets
 ติดตั้งให้หอใหม่
+ล้างข้อมูลตัวอย่างก่อนเปิดจริง
+Worker และงานเบื้องหลัง
 Google Search Console
 Google Business Profile
 EOS
@@ -51,13 +56,34 @@ Swap
 Docker
 GHCR
 EOS
+while IFS= read -r heading; do has_section "$EMAIL" "$heading"; done <<'EOS'
+SPF
+DKIM
+DMARC
+ตั้งค่าใน `.env`
+ทดสอบก่อนเปิดจริง
+Turnstile
+EOS
+
+# mentions <file> <text...>
+mentions() {
+  local file=$1 text
+  shift
+  for text in "$@"; do grep -qF -e "$text" "$file" || problem "$file does not mention $text"; done
+}
+mentions "$GUIDE" 'jobs run dispatch' 'jobs run verification-sweep' admin-create scripts/reset-to-empty.sh
+mentions "$EMAIL" include: p=none p=quarantine rua= MAIL_FROM 9/10 Gmail Outlook Hostname
+# Everything that has to be true before the site opens (T34).
+mentions "$GO_LIVE" reset-to-empty.sh /admin/users /admin/settings /admin/rooms ตารางรับนัด กันจองเล่น QR \
+  /privacy ร่าง '2 ชั่วโมง' 'ผู้ให้บริการอีเมล, Cloudflare Turnstile' SPF DKIM DMARC 9/10 'Turnstile key จริง' \
+  'ซ้อม restore' BACKUP_HEARTBEAT_URL 'uptime monitor' SITE_INDEXABLE=true sitemap 'Google Business Profile' PDF
+[[ $(grep -c '^- \[ \] ' "$GO_LIVE") -ge 20 ]] || problem "$GO_LIVE has fewer than 20 steps"
+[[ $(grep -c '^- \[x\] ' "$GO_LIVE") -eq 0 ]] || problem "$GO_LIVE has a step that is ticked already"
 
 # What the steps of AC-38, and a restore on a new server, cannot do without.
-for text in RESTIC_PASSWORD BACKUP_HEARTBEAT_URL '80%' TXT sitemap.xml SITE_INDEXABLE JSON-LD; do
-  grep -qF "$text" "$GUIDE" || problem "$GUIDE does not mention $text"
-done
+mentions "$GUIDE" RESTIC_PASSWORD BACKUP_HEARTBEAT_URL '80%' TXT sitemap.xml SITE_INDEXABLE JSON-LD
 
-for file in "$GUIDE" "$BOOTSTRAP"; do
+for file in "$GUIDE" "$BOOTSTRAP" "$EMAIL" "$GO_LIVE"; do
   while IFS= read -r link; do
     [[ -e docs/deploy/$link ]] || problem "$file links to $link, which does not exist"
   done < <(grep -oE '\]\([^)#:]+' "$file" | cut -c 3- | sort -u)

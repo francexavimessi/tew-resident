@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import { createAdmin, newEmail, signedInClient } from './support/accounts.ts';
 import {
@@ -11,6 +11,7 @@ import {
   heading,
   sendBooking,
 } from './support/bookings.ts';
+import { test } from './support/test.ts';
 import {
   cancelGuestVisits,
   fillVisit,

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page } from '@playwright/test';
 
 import {
   checkIn,
@@ -27,6 +27,7 @@ import {
   heading,
   sendBooking,
 } from './support/bookings.ts';
+import { test } from './support/test.ts';
 import {
   askToVisit,
   cancelGuestVisits,

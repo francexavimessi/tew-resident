@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import {
   checkIn,
@@ -15,6 +15,7 @@ import {
 import { withE2eDb } from './support/db.ts';
 import { linkIn, mailsTo, waitForMail } from './support/mailpit.ts';
 import { BASE_URL } from './support/stack.ts';
+import { test } from './support/test.ts';
 
 const AUTH_PAGES = ['/login', '/forgot-password', '/set-password', '/reset-password'];
 

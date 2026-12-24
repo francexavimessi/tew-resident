@@ -1,10 +1,15 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 
 import { EmptyState } from '@/components/states/EmptyState';
 import { buttonVariants } from '@/components/ui/button';
 
-/** Any URL that matches no page: a Thai 404 with the ways back. */
-export default function NotFound() {
+/**
+ * Any URL that matches no page: a Thai 404 with the ways back. connection(): a page made at build
+ * time has no nonce, and the browser would not run its scripts (lib/security-policy.ts).
+ */
+export default async function NotFound() {
+  await connection();
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-16">
       <h1 className="mb-4 text-center text-2xl font-semibold text-ink">ไม่พบหน้านี้</h1>

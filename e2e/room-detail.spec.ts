@@ -1,9 +1,10 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import type { PublicRoomDetail } from '../packages/shared/src/schemas/public.ts';
 import { allRooms, publicRoom } from './support/api.ts';
 import { withE2eDb } from './support/db.ts';
 import { expectedDorm } from './support/seed-config.ts';
+import { test } from './support/test.ts';
 
 const PHONE = { width: 360, height: 740 };
 const DESKTOP = { width: 1440, height: 900 };

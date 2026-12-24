@@ -19,12 +19,18 @@ afterEach(() => {
 });
 
 describe('proxy', () => {
-  it.each(['/admin', '/admin/rooms', '/resident', '/resident/bills', '/my/account', '/my/bills/1'])(
-    'runs for %s',
-    (path) => {
-      expect(matches(path)).toBe(true);
-    },
-  );
+  it.each([
+    '/admin',
+    '/admin/rooms',
+    '/resident',
+    '/resident/bills',
+    '/my/account',
+    '/my/bills/1',
+    '/change-password',
+  ])('needs an account for %s', (path) => {
+    expect(matches(path)).toBe(true);
+    expect(visit(path).status).toBe(307);
+  });
 
   it.each([
     '/',
@@ -37,8 +43,34 @@ describe('proxy', () => {
     '/set-password',
     '/privacy',
     '/residents',
-  ])('leaves %s alone: no login there, and no work per request', (path) => {
-    expect(matches(path)).toBe(false);
+    '/no-such-page',
+  ])('asks nobody to log in at %s, but gives it the security policy', (path) => {
+    expect(matches(path)).toBe(true);
+    const { status, headers } = visit(path, { 'x-tr-path': '/admin' });
+    expect(status).toBe(200);
+    expect(headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(headers.get('x-middleware-request-x-tr-path')).toBeNull();
+  });
+
+  it.each(['/_next/static/chunks/a.js', '/api/health', '/media/placeholder/w480', '/healthz'])(
+    'leaves %s alone',
+    (path) => {
+      expect(matches(path)).toBe(false);
+    },
+  );
+
+  it('gives Next the same policy as the browser, with a new nonce for every request', () => {
+    const nonces = [1, 2].map(() => {
+      const { headers } = visit('/rooms', {
+        'content-security-policy': "script-src 'nonce-chosen'",
+      });
+      const policy = headers.get('content-security-policy') ?? '';
+      expect(headers.get('x-middleware-request-content-security-policy')).toBe(policy);
+      return /script-src 'self' 'nonce-([^']+)' /.exec(policy)?.[1];
+    });
+    expect(nonces[0]).toMatch(/^[A-Za-z0-9+/=]{24,}$/);
+    expect(nonces[0]).not.toBe('chosen');
+    expect(nonces[1]).not.toBe(nonces[0]);
   });
 
   it('sends a visitor without an account cookie to the login page, with the way back', () => {

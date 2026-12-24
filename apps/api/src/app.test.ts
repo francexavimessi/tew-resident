@@ -41,6 +41,20 @@ describe('time to send a request', () => {
   });
 });
 
+describe('security headers', () => {
+  it.each(['/ip', '/api/health/live', '/no-such-route', '/things/%zz'])(
+    'are on %s',
+    async (url) => {
+      const { headers } = await buildTestApp().app.inject({ method: 'GET', url });
+      expect(headers).toMatchObject({
+        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+      });
+    },
+  );
+});
+
 describe('x-request-id', () => {
   it('generates a UUID when the client sends none', async () => {
     const { app } = buildTestApp();

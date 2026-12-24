@@ -31,6 +31,13 @@ const nextConfig: NextConfig = {
     imageSizes: [],
   },
 
+  // The Content-Security-Policy needs a new nonce for every answer: src/proxy.ts. The rest of the
+  // headers are the same for the whole site and come from Caddy (deploy/Caddyfile).
+  // eslint-disable-next-line @typescript-eslint/require-await -- Next expects an async function
+  async headers() {
+    return [{ source: '/:path*', headers: [{ key: 'X-Frame-Options', value: 'DENY' }] }];
+  },
+
   // eslint-disable-next-line @typescript-eslint/require-await -- Next expects an async function
   async rewrites() {
     if (process.env.NODE_ENV === 'production') return [];

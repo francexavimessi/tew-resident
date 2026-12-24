@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Browser, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Page } from '@playwright/test';
 
 import { createAdmin, newEmail, post, signedInClient } from './support/accounts.ts';
 import { publicRoom } from './support/api.ts';
@@ -18,6 +18,7 @@ import {
 } from './support/bookings.ts';
 import { linkIn, waitForMail } from './support/mailpit.ts';
 import { drawJpeg } from './support/pictures.ts';
+import { test } from './support/test.ts';
 
 let admin: APIRequestContext;
 

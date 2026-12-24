@@ -37,6 +37,8 @@ const webEnvironment = (port: number) => ({
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
+  // Needs the production stack: playwright.prod-like.config.ts.
+  testIgnore: 'smoke-prod-like.spec.ts',
   outputDir: 'test-results',
   // Some tests change the database (AC-4, AC-5): one at a time.
   workers: 1,

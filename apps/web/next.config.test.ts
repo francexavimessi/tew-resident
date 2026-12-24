@@ -16,6 +16,12 @@ describe('next.config', () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });
 
+  it('lets no other site put a page into a frame', async () => {
+    expect(await nextConfig.headers?.()).toEqual([
+      { source: '/:path*', headers: [{ key: 'X-Frame-Options', value: 'DENY' }] },
+    ]);
+  });
+
   it('forwards /api and /media to the local API in development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     expect(await nextConfig.rewrites?.()).toEqual([

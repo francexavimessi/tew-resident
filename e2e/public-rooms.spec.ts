@@ -1,8 +1,9 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { publicRooms } from './support/api.ts';
 import { withE2eDb } from './support/db.ts';
 import { expectedDorm } from './support/seed-config.ts';
+import { test } from './support/test.ts';
 
 /** The floor sections of /rooms, in page order. */
 function floorSections(page: Page) {

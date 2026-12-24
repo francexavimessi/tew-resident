@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Browser, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, type Browser, expect, type Page } from '@playwright/test';
 
 import {
   createAdmin,
@@ -25,6 +25,7 @@ import {
 } from './support/bookings.ts';
 import { linkIn, waitForMail } from './support/mailpit.ts';
 import { drawJpeg } from './support/pictures.ts';
+import { test } from './support/test.ts';
 
 /** The bookings, tenancies and blocked contacts of the back office (T31). */
 const PREFIX = 'abk';

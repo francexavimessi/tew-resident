@@ -10,6 +10,11 @@
 #                     one of the backup is built here
 #   SMOKE_HTTP_PORT, SMOKE_HTTPS_PORT   where the site is published on 127.0.0.1 (18180, 18443)
 #   SMOKE_NET, SMOKE_NET6               start of its networks (10.213.82, fd5e:7d0a:82)
+#   SMOKE_BROWSER=1   also e2e/smoke-prod-like.spec.ts: a booking from the first page to the login of
+#                     the resident, with a Mailpit beside the stack. Needs `pnpm install` and the
+#                     Chromium of Playwright
+#   SMOKE_OLD_SHA, SMOKE_OLD_SOURCE     also a rollback to this older release: its sha, and a folder
+#                     with its deploy/. Its images are $SMOKE_IMAGES-{api,web,backup}:<sha>
 #   SMOKE_KEEP=1      leave the stack and its folder at the end, to look at them
 #
 # Needs docker compose, curl and jq, and the two images, which scripts/smoke.sh leaves behind. The
@@ -41,6 +46,12 @@ FIRST=$(printf 'a%039d' 1)
 SECOND=$(printf 'b%039d' 2)
 BROKEN=$(printf 'c%039d' 3)
 EXTRA=$(printf 'd%039d' 4)
+OLD=${SMOKE_OLD_SHA:-}
+if [[ -n $OLD && ! ($OLD =~ ^[0-9a-f]{40}$ && -f ${SMOKE_OLD_SOURCE:-}/deploy/compose.prod.yaml) ]]; then
+  echo 'prod-smoke: SMOKE_OLD_SHA needs a full sha, and SMOKE_OLD_SOURCE a folder with its deploy/' >&2
+  exit 2
+fi
+MAILPIT=$PROJECT-mail
 
 BASE=$(mktemp -d "$PWD/.prod-smoke-XXXXXX")
 BASE=$(cd "$BASE" && pwd -P)
@@ -69,13 +80,14 @@ finish() {
     tail -n 40 "$BASE"/logs/*.log >&2 || true
   fi
   if [[ ${SMOKE_KEEP:-} == 1 ]]; then
-    say "left running from $BASE; remove it with: docker compose -p $PROJECT -f deploy/compose.prod.yaml --env-file $BASE/.env down -v"
+    say "left running from $BASE; remove it with: docker rm -f $MAILPIT; docker compose -p $PROJECT -f deploy/compose.prod.yaml --env-file $BASE/.env down -v"
   else
+    docker rm -f -v "$MAILPIT" >/dev/null 2>&1 || true
     if ! compose down -v --remove-orphans >"$WORK/down" 2>&1; then
       cat "$WORK/down" >&2
       [[ $code -ne 0 ]] || code=1
     fi
-    for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA"; do
+    for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA" $OLD; do
       docker image rm "$PROJECT-api:$sha" "$PROJECT-web:$sha" "$PROJECT-backup:$sha" >/dev/null 2>&1 || true
     done
     rm -rf "$BASE"
@@ -168,7 +180,7 @@ set_env IMAGE_PREFIX "$PROJECT"
 set_env IMAGE_TAG none
 set_env POSTGRES_PASSWORD "$password"
 set_env AUTH_HMAC_KEY "$(openssl rand -hex 32)"
-# Cloudflare's public test keys, and a mail server that does not exist.
+# Cloudflare's public test keys. The mail server is there only with SMOKE_BROWSER=1.
 set_env TURNSTILE_SITE_KEY 1x00000000000000000000AA
 set_env TURNSTILE_SECRET_KEY 1x0000000000000000000000000000000AA
 set_env ALLOW_TEST_CAPTCHA true
@@ -181,7 +193,7 @@ set_env STACK_NET6 "$NET6"
 compose down -v --remove-orphans >/dev/null 2>&1 || true
 ends_with 2 'deploy.sh with a CHANGE_ME' scripts/deploy.sh "$FIRST"
 says 'CHANGE_ME.*: SMTP_URL' 'deploy.sh does not name the setting that is missing'
-set_env SMTP_URL smtp://127.0.0.1:1025
+set_env SMTP_URL smtp://mailpit:1025
 ends_with 2 'deploy.sh with a CHANGE_ME of the backup' scripts/deploy.sh "$FIRST"
 says 'CHANGE_ME.*: RESTIC_REPOSITORY RESTIC_PASSWORD AWS' 'deploy.sh does not ask for the backup'
 # A demo without a backup. scripts/backup-restore-test.sh has one.
@@ -207,7 +219,7 @@ scripts/deploy.sh "$FIRST"
 runs "$FIRST"
 [[ -n $(find "$BASE/.env" -perm 600) && -n $(find "$BASE/.env.deployed" -perm 600) ]] ||
   fail '.env does not have mode 600'
-compose run --rm -T migrate node dist/cli.js seed --config seed/dorm.example.json >"$WORK/seed" 2>&1 ||
+compose run --rm -T migrate node dist/cli.js seed --config seed/dorm.example.json --demo-activity >"$WORK/seed" 2>&1 ||
   fail "seed: $(tail -n 3 "$WORK/seed")"
 is_up 'after the first deployment'
 say "deployed after ${SECONDS}s"
@@ -230,6 +242,23 @@ for path in / /api/health; do
 done
 jq -e '.status == "ok" and .db == "ok" and .jobs == "ok"' "$BODY" >/dev/null || fail '/api/health is not ok'
 
+# The app's own: Caddy lets them through. The nonce is another one every time.
+nonces=''
+for path in / /rooms /rooms/101/book /my/bookings /login /no-such-page; do
+  site "https://$DOMAIN$path"
+  has_header x-frame-options DENY "$path"
+  policy=$(header content-security-policy)
+  nonce=$(sed -nE "s/.*'nonce-([A-Za-z0-9+\/=]{20,})'.*/\1/p" <<<"$policy")
+  [[ -n $nonce && $nonces != *"$nonce"* ]] || fail "$path: no new nonce in \"$policy\""
+  nonces+=" $nonce"
+  [[ ${policy/$nonce/X} == "default-src 'self'; script-src 'self' 'nonce-X' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" ]] ||
+    fail "$path: the Content-Security-Policy is \"$policy\""
+  grep -qF "nonce=\"$nonce\"" "$BODY" || fail "$path: its scripts do not have the nonce"
+done
+site "https://$DOMAIN/api/health"
+has_header content-security-policy "default-src 'none'; frame-ancestors 'none'" /api/health
+has_header x-frame-options DENY /api/health
+
 # The same list as robots.txt.
 private=$(sed -n '/DISALLOWED_PATHS = \[/,/\]/s/^ *'"'"'\(.*\)'"'"',$/\1/p' apps/web/src/lib/seo/noindex.ts)
 [[ $(wc -l <<<"$private") -ge 10 ]] || fail 'DISALLOWED_PATHS was not found in noindex.ts'
@@ -249,10 +278,21 @@ has_header content-security-policy sandbox /media/placeholder/w480
 # The API's own, stricter headers get through.
 site "https://$DOMAIN/api/files/00000000-0000-4000-8000-000000000000"
 has_header content-security-policy sandbox /api/files
+has_header x-frame-options DENY /api/files
+[[ $(grep -ci '^content-security-policy:' "$WORK/headers") == 1 ]] || fail '/api/files: two policies'
 has_header cache-control 'private, no-store' /api/files
 has_header x-robots-tag noindex /api/files
 [[ $(grep -ci '^x-robots-tag:' "$WORK/headers") == 1 ]] || fail '/api/files: two X-Robots-Tag'
 say 'https, redirects and headers are ok'
+
+# --- The test keys of Turnstile -----------------------------------------------------------------
+# They let every bot in. Without ALLOW_TEST_CAPTCHA neither server starts with one.
+
+for service in api worker web; do
+  ends_with 1 "$service with a test key" compose run --rm -T --no-deps -e ALLOW_TEST_CAPTCHA=false "$service"
+  says 'TURNSTILE_\(SECRET\|SITE\)_KEY' "$service does not say that the key is wrong"
+done
+say 'no server starts with a test key of Turnstile'
 
 # --- Uploads ------------------------------------------------------------------------------------
 
@@ -296,6 +336,21 @@ upload "$WORK/large.jpg"
 [[ $STATUS == 413 ]] || fail "a file of 6.1 MB: $STATUS"
 [[ ! -s $BODY ]] || fail 'a file of 6.1 MB reached the API; Caddy has to refuse it'
 say 'login works, 5 MB pass, more than 6 MB do not'
+
+# --- The whole story, in a browser --------------------------------------------------------------
+
+if [[ ${SMOKE_BROWSER:-} == 1 ]]; then
+  image=$(sed -nE 's/^ *image: (axllent\/mailpit:.*)/\1/p' compose.yaml)
+  docker rm -f -v "$MAILPIT" >/dev/null 2>&1 || true
+  docker run -d --name "$MAILPIT" --network "${PROJECT}_default" --network-alias mailpit \
+    -p 127.0.0.1::8025 "$image" >/dev/null
+  mailpit=http://$(docker port "$MAILPIT" 8025/tcp)
+  until_ok 20 'Mailpit does not start' curl -sf --max-time 5 -o /dev/null "$mailpit/readyz"
+  (cd e2e && E2E_BASE_URL=https://$DOMAIN E2E_HTTPS=$HTTPS E2E_MAILPIT_URL=$mailpit \
+    E2E_ADMIN_EMAIL=admin@dorm.example.com E2E_ADMIN_PASSWORD=$admin_password \
+    ./node_modules/.bin/playwright test --config playwright.prod-like.config.ts) || fail 'the story in the browser'
+  say 'a guest booked, was approved, moved in and logged in, over https'
+fi
 
 # --- Who the API thinks is asking ---------------------------------------------------------------
 
@@ -417,28 +472,78 @@ say 'three deployments that failed went back by themselves'
 
 awk '{ print } /^services:/ { print "  extra:\n    image: caddy:2.11" }' deploy/compose.prod.yaml \
   >"$WORK/extra/deploy/compose.prod.yaml"
-# One from before the backup.
+# One from before the worker and the backup, as phase 1 was.
 mkdir -p "$WORK/before/deploy"
 cp deploy/Caddyfile "$WORK/before/deploy/"
-awk '/^  [a-z_]+:/ { skip = /^  (backup|restore):/ } /^[a-z]/ { skip = 0 } !skip' deploy/compose.prod.yaml \
+awk '/^  [a-z_]+:/ { skip = /^  (worker|backup|restore):/ } /^[a-z]/ { skip = 0 } !skip' deploy/compose.prod.yaml \
   >"$WORK/before/deploy/compose.prod.yaml"
 service() { docker ps -a --format '{{.Names}}' | grep -x "$PROJECT-$1-1" >/dev/null; }
 
-ends_with 0 'a release from before the backup' env TEW_SOURCE="$WORK/before" scripts/deploy.sh "$SECOND"
+# What visitors see of every room. The seed has rooms that are free, booked, lived in and closed.
+statuses() {
+  site "https://$DOMAIN/api/public/rooms"
+  jq -r '.data.floors[].rooms[] | "\(.number) \(.status)"' "$BODY" | sort
+}
+statuses >"$WORK/statuses"
+[[ $(cut -d ' ' -f 2 "$WORK/statuses" | sort -u | wc -l) -ge 3 ]] || fail 'the rooms do not have several statuses'
+same_rooms() {
+  statuses | diff "$WORK/statuses" - || fail "$1: the rooms have another status"
+  site "https://$DOMAIN/rooms"
+  [[ $(grep -oE 'href="/rooms/[^"/?]+"' "$BODY" | sort -u | wc -l) -eq $(wc -l <"$WORK/statuses") ]] ||
+    fail "$1: /rooms does not have every room"
+}
+
+ends_with 0 'a release from before the worker and the backup' env TEW_SOURCE="$WORK/before" scripts/deploy.sh "$SECOND"
 says 'WARNING: NO BACKUP' 'deploy.sh does not say that this release has no backup'
-if service backup; then fail 'the backup of another release still runs'; fi
+if service backup || service worker; then fail 'the worker or the backup of another release still runs'; fi
 TEW_SOURCE=$WORK/extra scripts/deploy.sh "$EXTRA"
 runs "$EXTRA"
 service extra || fail 'the added service does not run'
 service backup || fail 'the backup does not run'
 scripts/rollback.sh
 runs "$SECOND"
-if service extra || service backup; then fail 'an added service is still there after the rollback'; fi
+if service extra || service backup || service worker; then
+  fail 'an added service is still there after the rollback'
+fi
+same_rooms 'after the rollback to a release without a worker'
+
+# Without a worker nobody deletes the requests that were never confirmed. The release that has one
+# does it on demand, as docs/deploy/README.md says.
+unconfirmed() { compose exec -T db psql -X -qAt -v ON_ERROR_STOP=1 -U tew tew_resident; }
+unconfirmed <<<"INSERT INTO email_verifications (purpose, email, ip_hmac, created_at)
+  VALUES ('LOOKUP', 'smoke@example.test', repeat('a', 64), now() - interval '3 days')"
+IMAGE_TAG=$EXTRA docker compose -p "$PROJECT" --env-file "$BASE/.env" -f "$BASE/releases/$EXTRA/compose.prod.yaml" \
+  run --rm --no-deps -T migrate node dist/cli.js jobs run verification-sweep >"$WORK/output" 2>&1 ||
+  { cat "$WORK/output" >&2; fail 'verification-sweep of the newer release'; }
+says 'verification-sweep: ok' 'the sweep does not say that it worked'
+[[ $(unconfirmed <<<"SELECT count(*) FROM email_verifications WHERE email = 'smoke@example.test'") == 0 ]] ||
+  fail 'the request that was never confirmed is still there'
+if service worker; then fail 'the sweep started a worker'; fi
 # deploy.sh has removed the images of the oldest release; a server downloads them again.
 for app in api web backup; do docker tag "$IMAGES-$app:local" "$PROJECT-$app:$FIRST"; done
 scripts/rollback.sh "$FIRST"
 runs "$FIRST"
 service backup || fail 'the backup did not come back with its release'
 is_up 'after the rollbacks'
+same_rooms 'after the rollbacks'
+if [[ -n $OLD ]]; then
+  for app in api web backup; do
+    docker tag "$IMAGES-$app:$OLD" "$PROJECT-$app:$OLD" 2>/dev/null || [[ $app == backup ]] ||
+      fail "there is no image $IMAGES-$app:$OLD"
+  done
+  TEW_SOURCE=$SMOKE_OLD_SOURCE scripts/deploy.sh "$OLD"
+  docker tag "$IMAGES-api:local" "$PROJECT-api:$FIRST"
+  docker tag "$IMAGES-web:local" "$PROJECT-web:$FIRST"
+  docker tag "$IMAGES-backup:local" "$PROJECT-backup:$FIRST"
+  scripts/deploy.sh "$FIRST"
+  scripts/rollback.sh "$OLD"
+  runs "$OLD"
+  same_rooms "after the rollback to $OLD"
+  for name in worker backup; do
+    if grep -q "^  $name:" "$SMOKE_OLD_SOURCE/deploy/compose.prod.yaml"; then continue; fi
+    if service "$name"; then fail "$name still runs after the rollback to $OLD"; fi
+  done
+  say "rolled back to $OLD"
+fi
 [[ ! -e $BASE/.deploy-lock ]] || fail 'the lock was left behind'
 say 'rollback.sh went back and removed the added services'

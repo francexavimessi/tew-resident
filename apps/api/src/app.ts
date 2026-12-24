@@ -94,6 +94,18 @@ const REQUEST_TIMEOUT_MS = 185_000;
 const HEADERS_TIMEOUT_MS = 60_000;
 const CHECK_INTERVAL_MS = 10_000;
 
+/**
+ * On every answer. The API answers with JSON, which is never a page: nothing may run in it, and
+ * nobody may show it in a frame. The files have a policy of their own (modules/files/routes.ts).
+ * @fastify/helmet would add nothing here: HSTS and the rest come from Caddy (deploy/Caddyfile), and
+ * its Cross-Origin-Resource-Policy would keep room pictures from other sites, such as Google.
+ */
+const SECURITY_HEADERS = {
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+};
+
 export interface BuildAppOptions {
   /** Where logs go. Defaults to stdout. */
   logDestination?: DestinationStream;
@@ -148,7 +160,10 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
         : randomUUID();
     },
     frameworkErrors: (error, request, reply) => {
-      reply.header('x-request-id', request.id).header('cache-control', 'no-store');
+      reply
+        .headers(SECURITY_HEADERS)
+        .header('x-request-id', request.id)
+        .header('cache-control', 'no-store');
       if (ROUTER_NOT_FOUND_CODES.has(error.code)) {
         request.log.info({ errorCode: 'NOT_FOUND', statusCode: 404 }, 'request rejected');
         void notFoundHandler(request, reply);
@@ -171,7 +186,7 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
   });
 
   app.addHook('onRequest', (request, reply, done) => {
-    reply.header('x-request-id', request.id);
+    reply.headers(SECURITY_HEADERS).header('x-request-id', request.id);
     done();
   });
   // Every route, also those of later tasks: no request that changes something from another site.

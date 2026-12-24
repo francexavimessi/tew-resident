@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
+import { type APIRequestContext, expect, type Page } from '@playwright/test';
 
 import type { Settings } from '../packages/shared/src/schemas/settings.ts';
 import type { AdminVisitSchedule } from '../packages/shared/src/schemas/visits.ts';
@@ -23,6 +23,7 @@ import {
 } from './support/bookings.ts';
 import { waitForMail } from './support/mailpit.ts';
 import { drawJpeg } from './support/pictures.ts';
+import { test } from './support/test.ts';
 import {
   cancelGuestVisits,
   makeVisit,

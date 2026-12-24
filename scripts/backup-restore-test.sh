@@ -2,7 +2,8 @@
 # Proof that the backup can be restored (plan T14, R9): deploys the production stack with
 # scripts/deploy.sh into a temporary folder and a project of its own, lets the schedule make a
 # backup, loses the server (`down -v`), restores, and compares everything. Then it breaks things: no
-# failure may touch the site or pass for a backup. Removes all that it made, also after a failure.
+# failure may touch the site or pass for a backup. At the end scripts/reset-to-empty.sh empties the
+# demo. Removes all that it made, also after a failure.
 #
 #   docker compose -p tew-smoke build && scripts/backup-restore-test.sh
 #
@@ -127,7 +128,13 @@ for wrong in '' 'latest --from-file README.md' '--from-file missing.dump' 'lates
   # shellcheck disable=SC2086 # Several arguments.
   ends_with 2 "restore.sh $wrong" env PATH="$OUT/bin:$PATH" deploy/backup/restore.sh $wrong
 done
-[[ ! -s $OUT/docker-calls ]] || fail "a refused restore called docker: $(cat "$OUT/docker-calls")"
+for project in tew-resident tew-smoke-wrong; do
+  ends_with 2 "reset-to-empty.sh as $project" env PATH="$OUT/bin:$PATH" TEW_PROJECT=$project \
+    TEW_BASE="$OUT/missing" scripts/reset-to-empty.sh
+  says 'refused, nothing was changed'
+done
+ends_with 2 'reset-to-empty.sh with an argument' env PATH="$OUT/bin:$PATH" scripts/reset-to-empty.sh --yes
+[[ ! -s $OUT/docker-calls ]] || fail "a refused script called docker: $(cat "$OUT/docker-calls")"
 
 # --- A stack with a schedule that comes soon ----------------------------------------------------
 
@@ -405,6 +412,93 @@ unchanged 'back to the database from before'
 ends_with 0 'the end of the restores' confirmed --finish
 [[ $(databases) == 'postgres tew_resident ' ]] || fail "--finish left $(databases)"
 say 'dumps of deployments and of an older release work, and there is a way back'
+
+# --- Emptying the demo --------------------------------------------------------------------------
+
+reset() { echo "$DOMAIN" | scripts/reset-to-empty.sh; }
+# The snapshot that the last output names for the way back.
+named_snapshot() { sed -nE 's/.*restore.sh ([0-9a-f]{8}) --with-uploads.*/\1/p' "$OUT/output" | tail -n 1; }
+rows tew_resident >"$OUT/rows"
+settings=$(sql -d tew_resident -c 'SELECT md5(settings::text) FROM settings')
+files=$(sql -d tew_resident -c 'SELECT count(*) FROM files')
+before=$(databases)
+still_there() {
+  says "$2"
+  rows tew_resident | diff "$OUT/rows" - || fail "$1: the rows have changed"
+  site_works "$1"
+}
+
+cp "$BASE/.env" "$OUT/env.good"
+set_env SITE_INDEXABLE true
+ends_with 2 'emptying with a changed .env' reset
+says '.env has changed since the last deployment'
+cp "$BASE/.env" "$BASE/.env.deployed"
+ends_with 2 'emptying a site that is open' reset
+says 'SITE_INDEXABLE is true'
+cat "$OUT/env.good" >"$BASE/.env"
+cp "$BASE/.env" "$BASE/.env.deployed"
+echo "www.$DOMAIN" >"$OUT/answer"
+ends_with 1 'emptying with the wrong domain' scripts/reset-to-empty.sh <"$OUT/answer"
+still_there 'emptying with the wrong domain' 'not confirmed, nothing was changed'
+
+compose exec -T -d backup flock /var/lib/backup/lock sleep 120
+ends_with 1 'emptying during a backup' reset
+still_there 'emptying during a backup' 'another backup is running'
+compose exec -T backup pkill sleep
+# The check of the repository works, and then the backup does not.
+cat >"$OUT/bin/docker" <<SH
+#!/bin/sh
+case " \$* " in *" backup.sh ") exit 1 ;; esac
+exec "$(command -v docker)" "\$@"
+SH
+PATH="$OUT/bin:$PATH" ends_with 1 'emptying without a backup' reset
+still_there 'emptying without a backup' 'NOTHING WAS DELETED'
+sql -d tew_resident -c 'CREATE TABLE of_a_later_release (id int)'
+ends_with 1 'emptying with an unknown table' reset
+says 'does not know the tables: of_a_later_release'
+sql -d tew_resident -c 'DROP TABLE of_a_later_release'
+still_there 'emptying with an unknown table' 'NOTHING WAS DELETED'
+say 'the demo is not emptied by mistake, nor without a backup, nor by half'
+
+is_empty() {
+  [[ $(sql -d tew_resident -c 'SELECT (SELECT count(*) FROM rooms) + (SELECT count(*) FROM bookings)
+    + (SELECT count(*) FROM visits) + (SELECT count(*) FROM email_verifications)
+    + (SELECT count(*) FROM blocklist_entries) + (SELECT count(*) FROM users)') == 0 ]] || fail "$1: something is left"
+  [[ $(sql -d tew_resident -c 'SELECT md5(settings::text) FROM settings') == "$settings" ]] || fail "$1: the settings have changed"
+  [[ $(sql -d tew_resident -c 'SELECT count(*) FROM files') == "$files" ]] || fail "$1: rows of files are gone"
+  site /api/health >/dev/null || fail "$1: the site does not run"
+  [[ $(rooms) == 0 ]] || fail "$1: /rooms still has rooms"
+}
+# Everything is deleted, and then the site does not start at the first try.
+rm -f "$OUT/failed"
+cat >"$OUT/bin/docker" <<SH
+#!/bin/sh
+case " \$* " in *" up -d "*) if [ ! -e "$OUT/failed" ]; then touch "$OUT/failed"; exit 1; fi ;; esac
+exec "$(command -v docker)" "\$@"
+SH
+PATH="$OUT/bin:$PATH" ends_with 3 'emptying, and the site does not start' reset
+says 'the data IS DELETED. To get it back: deploy/backup/restore.sh [0-9a-f]{8} --with-uploads'
+is_empty 'emptying, and the site does not start'
+snapshot=$(named_snapshot)
+ends_with 0 'the way back after emptying' confirmed "$snapshot" --with-uploads
+still_there 'the way back after emptying' 'restored'
+
+ends_with 0 'emptying' reset
+says 'NOW MAKE AN ADMIN'
+is_empty 'emptying'
+[[ $(named_snapshot) != "$snapshot" ]] || fail 'emptying made no backup of its own'
+compose exec -T backup restic snapshots --json | jq -e --arg id "$(named_snapshot)" 'any(.short_id == $id)' >/dev/null ||
+  fail 'the backup from before is not in the repository'
+openssl rand -hex 12 | compose exec -T api node dist/cli.js admin-create --email admin@dorm.example.com \
+  >"$OUT/admin" 2>&1 || fail "admin-create: $(cat "$OUT/admin")"
+[[ $(sql -d tew_resident -c "SELECT count(*) || ' ' || min(role::text) FROM users") == '1 ADMIN' ]] ||
+  fail 'there is not exactly one account, an admin'
+[[ -z $(ls "$BASE/.deploy-lock" 2>/dev/null) ]] || fail 'the lock was left behind'
+ends_with 0 'the end of the restores' confirmed --finish
+ROOMS=0
+pictures >"$OUT/pictures"
+sql -d postgres -c "COMMENT ON DATABASE tew_resident IS 'before the failures'"
+say 'the demo is emptied after a backup, its settings stay, and there is a way back'
 
 # --- A damaged repository -----------------------------------------------------------------------
 

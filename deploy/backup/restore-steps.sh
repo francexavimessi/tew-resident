@@ -34,7 +34,7 @@ clean() {
 }
 
 load() {
-  local database=$1 from=$2 with_uploads=${3:-} found snapshot size expected growth folders=("$UPLOADS")
+  local database=$1 from=$2 with_uploads=${3:-} filter=() found snapshot size expected growth folders=("$UPLOADS")
   ! exists "$database" || fail "there is already a database $database"
   clean ''
   mkdir -m 700 "$FILES"
@@ -46,7 +46,9 @@ load() {
   else
     open_repository
     [[ -n $REPOSITORY ]] || fail 'there is no backup repository at RESTIC_REPOSITORY'
-    found=$(restic snapshots --json --host "$RESTIC_HOST" "$from") || fail "there is no snapshot $from"
+    # restic refuses an id together with a filter.
+    [[ $from != latest ]] || filter=(--host "$RESTIC_HOST")
+    found=$(restic snapshots --json "${filter[@]}" "$from") || fail "there is no snapshot $from"
     snapshot=$(jq -r 'last.short_id // empty' <<<"$found")
     [[ -n $snapshot ]] || fail "there is no snapshot $from"
     say "snapshot $snapshot of $(jq -r 'last.time[0:16] | sub("T"; " ")' <<<"$found")"

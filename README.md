@@ -132,6 +132,7 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 | `pnpm test:unit`        | ทุก project ยกเว้น `api-integration` ไม่ต้องใช้ DB                                                                                                                |
 | `pnpm test:integration` | เฉพาะ `api-integration` (ต้องเปิด DB)                                                                                                                          |
 | `pnpm build`            | bundle API, worker และ CLI ไปที่ `apps/api/dist/` และ build เว็บแบบ standalone                                                                                  |
+| `pnpm test:e2e`         | build แล้วรัน Playwright ทุก spec กับ production build (ดู "ทดสอบด้วย browser (e2e)")                                                                              |
 | `pnpm db:up`            | `docker compose up -d --wait db` — เปิด PostgreSQL 17 ที่ `127.0.0.1:5432` แล้วรอจน healthy                                                                      |
 | `pnpm db:migrate`       | apply migration ที่ยังไม่ได้รันไปที่ `DATABASE_URL` (รันซ้ำได้ ถ้าไม่มีอะไรใหม่จะไม่เปลี่ยนอะไร)                                                                               |
 | `pnpm admin:create`     | สร้างบัญชี ADMIN ใน `DATABASE_URL` โดยถามอีเมล ชื่อ และรหัสผ่าน (ดู "บัญชีและการ login")                                                                                |
@@ -139,24 +140,47 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 ทุก task ต้องผ่าน `pnpm lint && pnpm typecheck && pnpm test && pnpm build` โดยเปิด DB ไว้ (`docker compose up -d --wait db`)
 
+### ทดสอบด้วย browser (e2e)
+
+```sh
+docker compose up -d --wait db
+pnpm --filter @tew-resident/e2e exec playwright install chromium   # ครั้งแรกครั้งเดียว
+pnpm test:e2e                                                       # ทุก spec
+pnpm --filter @tew-resident/e2e e2e csp booking                     # เฉพาะบาง spec หลัง build แล้ว
+```
+
+ระบบเปิด API, worker, เว็บ และ Mailpit ของตัวเองที่ port 3910–3917 กับฐานข้อมูล `tew_resident_e2e` ซึ่งล้างใหม่ทุกครั้ง จึงไม่แตะข้อมูลของ `pnpm dev` แต่ `pnpm test:e2e` เขียนทับ `apps/api/dist` และ `apps/web/.next`
+
+| ตัวแปร                   | ค่าเริ่มต้น                                | ใช้เมื่อ                                             |
+| ----------------------- | -------------------------------------- | ------------------------------------------------- |
+| `E2E_MAILPIT_URL`       | ไม่ตั้ง: เปิด container Mailpit ให้เอง      | มี Mailpit อยู่แล้ว เช่น `http://127.0.0.1:8025`       |
+| `E2E_SMTP_URL`          | port 1025 ของเครื่องใน `E2E_MAILPIT_URL` | Mailpit นั้นรับ SMTP ที่อื่น เช่น `smtp://127.0.0.1:2025` |
+| `E2E_MAILPIT_SMTP_PORT` | `3916`                                 | port ชนกับโปรแกรมอื่น (Mailpit ที่ e2e เปิดเอง)         |
+| `E2E_MAILPIT_HTTP_PORT` | `3917`                                 | เหมือนข้างบน สำหรับหน้าเว็บและ API ของ Mailpit         |
+
+ทุก spec ใช้ `test` จาก `e2e/support/test.ts` ซึ่งทำให้ test ไม่ผ่านถ้า Content Security Policy ของเว็บบล็อกอะไรในหน้านั้น policy อยู่ที่ `apps/web/src/lib/security-policy.ts` ถ้าจะใช้ script หรือรูปจากเว็บอื่นต้องเพิ่มที่นั่น
+
+`e2e/smoke-prod-like.spec.ts` ไม่อยู่ในชุดปกติ รันกับ stack แบบ production ผ่าน HTTPS ด้วย `scripts/smoke.sh && SMOKE_BROWSER=1 scripts/prod-smoke.sh`
+
 ## CI (GitHub Actions)
 
 ทุก push รันการตรวจทั้งหมดใน `.github/workflows/ci.yml` และ push ใหม่ยกเลิกรอบเก่าของ branch เดียวกัน
 
-| Job            | ตรวจอะไร                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------ |
-| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`    |
-| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                               |
-| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                         |
-| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                               |
-| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                          |
-| `docker`       | build image แล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ, `scripts/check-docs.sh` และ `scripts/prod-smoke.sh` |
-| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`         |
+| Job            | ตรวจอะไร                                                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`                               |
+| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                                                          |
+| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                                                    |
+| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                                                          |
+| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                                                     |
+| `docker`       | build image แล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ, `scripts/check-docs.sh` และ `scripts/prod-smoke.sh` พร้อมการจองครบวงจรผ่าน HTTPS |
+| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`                                    |
 
 - เมื่อ `e2e` หรือ `lighthouse` ไม่ผ่าน ดาวน์โหลด report ได้จากหน้า run (เก็บ 7 วัน) เปิด trace ด้วย `pnpm --filter @tew-resident/e2e exec playwright show-trace <trace.zip>`
 - PR จาก branch ใน repo นี้ใช้ผลจาก push ไม่รันซ้ำ ส่วน PR จาก fork รันผ่าน `pull-request.yml`
 - CI ตรวจ commit ของ branch เอง ไม่ใช่ผลหลัง merge จึงควร merge `main` ล่าสุดเข้า branch ก่อน merge PR
 - push ไป `main` รันผ่าน `release.yml`: ถ้าผ่านทุก job จะ push image ชุดที่ทดสอบแล้วไปที่ `ghcr.io/<owner>/tew-resident-api:<sha>` และ `tew-resident-web:<sha>` (linux/amd64)
+- ซ้อม rollback ไป release ที่อยู่ใน GHCR จริง: ตั้ง repository variable `ROLLBACK_SHA` เป็น sha เต็มของ release นั้น job `docker` จะ deploy ถอยไป และตรวจว่าสถานะห้องไม่เปลี่ยน ถ้าไม่ตั้งจะข้ามขั้นนี้
 - ไม่ต้องตั้ง secret ใด ๆ การ push image ใช้ `GITHUB_TOKEN` ของ Actions
 - Dependabot (`.github/dependabot.yml`) เปิด PR อัปเดตเดือนละครั้ง
 

@@ -1,11 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type APIRequestContext, expect, test } from '@playwright/test';
+import { type APIRequestContext, expect } from '@playwright/test';
 
 import type { PublicRoomDetail } from '../packages/shared/src/schemas/public.ts';
 import { allRooms, publicRoom } from './support/api.ts';
 import { withE2eDb } from './support/db.ts';
 import { expectedDorm } from './support/seed-config.ts';
 import { BASE_URL, INDEXABLE_API_URL, INDEXABLE_BASE_URL } from './support/stack.ts';
+import { test } from './support/test.ts';
 
 /**
  * SEO of the public pages (plan T10): metadata in the server HTML (AC-34), sitemap and robots in

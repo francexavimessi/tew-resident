@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 
 import { roomSuggestions } from './support/api.ts';
 import { expectedDorm } from './support/seed-config.ts';
+import { test } from './support/test.ts';
 
 // AC-34: the public pages are rendered on the server, so they work with JavaScript off.
 test.use({ javaScriptEnabled: false });
