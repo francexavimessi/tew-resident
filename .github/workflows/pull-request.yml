@@ -1,0 +1,15 @@
+# The checks for a pull request from a fork, whose pushes do not run anything here. A branch of this
+# repo is skipped: ci.yml ran on its push, and those results show on the pull request.
+name: pull-request
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  fork:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml

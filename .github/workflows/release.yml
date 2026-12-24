@@ -1,0 +1,44 @@
+# A push to main: every check of ci.yml, then the two images that those checks tested go to
+# ghcr.io/<owner>/tew-resident-{api,web}:<sha>. A server gets them with scripts/deploy.sh (T13).
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      # Saved by the job `docker` of this run.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: images.tar
+          key: images-${{ github.run_id }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - run: docker load -i images.tar
+      - name: Push to GHCR
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          # An image name must be in lowercase, and the name of an account may not be.
+          registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}
+          trap 'docker logout ghcr.io' EXIT
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          for app in api web; do
+            image=$registry/tew-resident-$app:$GITHUB_SHA
+            docker tag "tew-smoke-$app:local" "$image"
+            docker push "$image"
+          done

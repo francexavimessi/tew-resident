@@ -128,6 +128,27 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 ทุก task ต้องผ่าน `pnpm lint && pnpm typecheck && pnpm test && pnpm build` โดยเปิด DB ไว้ (`docker compose up -d --wait db`)
 
+## CI (GitHub Actions)
+
+ทุก push รันการตรวจทั้งหมดใน `.github/workflows/ci.yml` และ push ใหม่ยกเลิกรอบเก่าของ branch เดียวกัน
+
+| Job            | ตรวจอะไร                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` |
+| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                            |
+| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                      |
+| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                            |
+| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                       |
+| `docker`       | build image ทั้งสองแล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ                                              |
+| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`      |
+
+- เมื่อ `e2e` หรือ `lighthouse` ไม่ผ่าน ดาวน์โหลด report ได้จากหน้า run (เก็บ 7 วัน) เปิด trace ด้วย `pnpm --filter @tew-resident/e2e exec playwright show-trace <trace.zip>`
+- PR จาก branch ใน repo นี้ใช้ผลจาก push ไม่รันซ้ำ ส่วน PR จาก fork รันผ่าน `pull-request.yml`
+- CI ตรวจ commit ของ branch เอง ไม่ใช่ผลหลัง merge จึงควร merge `main` ล่าสุดเข้า branch ก่อน merge PR
+- push ไป `main` รันผ่าน `release.yml`: ถ้าผ่านทุก job จะ push image ชุดที่ทดสอบแล้วไปที่ `ghcr.io/<owner>/tew-resident-api:<sha>` และ `tew-resident-web:<sha>` (linux/amd64)
+- ไม่ต้องตั้ง secret ใด ๆ การ push image ใช้ `GITHUB_TOKEN` ของ Actions
+- Dependabot (`.github/dependabot.yml`) เปิด PR อัปเดตเดือนละครั้ง
+
 ## Environment
 
 ```sh

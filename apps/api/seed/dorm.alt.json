@@ -53,7 +53,7 @@
       "rentBaht": 5200,
       "depositBaht": 10400,
       "amenities": ["aircon", "internet", "hot-water", "kitchen", "car-park"],
-      "photos": [{ "category": "ROOM", "cover": true }]
+      "photos": [{ "category": "ROOM", "cover": true }, { "category": "BATHROOM" }]
     },
     {
       "code": "family",

@@ -1,0 +1,36 @@
+# One pull request a month for each group. Security updates do not wait for the schedule; they
+# need "Dependabot security updates" in the settings of the repo.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    # A bad release is usually found within days.
+    cooldown: { default-days: 7 }
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # typescript-eslint and eslint-config-next need <6.1 (pnpm-workspace.yaml).
+      - dependency-name: typescript
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      # Follows Node 24 (.nvmrc).
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/setup]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']
+
+  # Caddy and Mailpit. A new major of PostgreSQL cannot read the data of the old one.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
