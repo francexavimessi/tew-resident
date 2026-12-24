@@ -71,6 +71,7 @@ done
 chmod 755 "$release"
 
 check_settings "$SHA"
+check_backup_settings "$SHA"
 # A release that ran before is still here; postgres and caddy get their security updates.
 policy=always
 if is_test; then policy=missing; fi
@@ -127,4 +128,5 @@ ls -t "$BASE/releases" | tail -n +4 | while IFS= read -r old; do
     for image in $images; do docker image rm "${image%:*}:$old" >/dev/null 2>&1 || true; done
   fi
 done
+say_backup "$SHA"
 say "$SHA runs at https://$DOMAIN"

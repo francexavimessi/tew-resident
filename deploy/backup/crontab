@@ -1,0 +1,5 @@
+# Times in Thailand (TZ in the Dockerfile).
+0 2 * * * backup.sh
+# Only does something when the one before failed or was missed: the server was off, or a deployment
+# replaced the container. So the first backup of a new server also comes within an hour.
+20 * * * * backup.sh --if-due

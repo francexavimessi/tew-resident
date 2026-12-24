@@ -158,6 +158,40 @@ check_settings() {
   fi
 }
 
+# --- The backup ---------------------------------------------------------------------------------
+# A release from before it has no such service.
+
+has_backup() { compose "$1" config --services | grep -x backup >/dev/null; }
+
+# check_backup_settings <sha>: all of them or none. Without a backup only a demo may run, and a site
+# that search engines may index is not one. A rollback is never refused for that.
+check_backup_settings() {
+  local config name value set='' missing=''
+  has_backup "$1" || return 0
+  config=$(compose "$1" config backup)
+  for name in RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+    value=$(setting "$name" <<<"$config")
+    # The keys are for a bucket; other repositories of restic have none.
+    if [[ $name == AWS_* && $(setting RESTIC_REPOSITORY <<<"$config") != s3:* ]]; then continue; fi
+    if [[ -n $value ]]; then set+=" $name"; else missing+=" $name"; fi
+  done
+  [[ -z $set || -z $missing ]] || refuse "the settings of the backup are not complete, not set:$missing"
+  [[ -n $set || $(compose "$1" config api | setting SITE_INDEXABLE) != true ]] ||
+    refuse "SITE_INDEXABLE is true, but there is no backup:$missing not set. Real data needs one (docs/deploy/README.md)"
+}
+
+# The last words of a deployment. The site runs, so a backup that does not is no failure of it.
+say_backup() {
+  local answer
+  if ! has_backup "$1"; then
+    say "WARNING: NO BACKUP: $1 is from before the daily backup"
+  elif answer=$(compose "$1" exec -T backup backup.sh --check 2>&1); then
+    say 'the backup repository answers; the next backup is at 02:00 in Thailand, or within the hour if one is due'
+  else
+    say "WARNING: THERE IS NO BACKUP OF THIS SITE. $(tail -n 1 <<<"$answer")"
+  fi
+}
+
 # Puts a file in the place of .env in one step, still with mode 600.
 replace_env() {
   cp "$1" "$BASE/.env.new" && chmod 600 "$BASE/.env.new" && mv -f "$BASE/.env.new" "$BASE/.env"

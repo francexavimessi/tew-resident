@@ -57,4 +57,5 @@ IS_SWITCHING=1
 switch_to "$SHA"
 record "$SHA" "$BEFORE"
 IS_SWITCHING=''
+say_backup "$SHA"
 say "$SHA runs at https://$DOMAIN"

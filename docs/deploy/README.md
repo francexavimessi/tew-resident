@@ -3,7 +3,7 @@
 สำหรับคนที่ไม่เคย deploy มาก่อน ทำตามลำดับได้เลย ตัวอย่างทั้งหมดใช้โดเมนสมมติ `dorm.example.com`
 
 - ครั้งแรก: [เตรียมของ](#สิ่งที่ต้องมีก่อนเริ่ม) → [เตรียม server](server-bootstrap.md) → [Deploy ครั้งแรก](#deploy-ครั้งแรก)
-- เว็บรันอยู่แล้ว: [อัปเดต](#อัปเดตเป็นเวอร์ชันใหม่) · [Rollback](#rollback) · [ปัญหาที่พบบ่อย](#ปัญหาที่พบบ่อย)
+- เว็บรันอยู่แล้ว: [อัปเดต](#อัปเดตเป็นเวอร์ชันใหม่) · [Rollback](#rollback) · [Backup และ restore](#backup-และ-restore) · [ปัญหาที่พบบ่อย](#ปัญหาที่พบบ่อย)
 
 ## ภาพรวมระบบ
 
@@ -14,6 +14,7 @@
                              ├─ /api, /media ──> api ──┬──> db (PostgreSQL)
                              └─ หน้าอื่นทั้งหมด ──> web ──┘
                             worker (งานเบื้องหลังและอีเมล) ──> db, บริการอีเมล
+                            backup (ทุกวัน 02:00) ──> bucket นอก server
 ```
 
 - **caddy** รับทุกคำขอ ขอและต่ออายุ certificate ของ Let's Encrypt เอง และส่ง `http://` กับ `www.` ไปที่ `https://dorm.example.com`
@@ -45,6 +46,7 @@
 | Server (VPS)        | เครื่องที่รันระบบ ดูหัวข้อถัดไป                                                                       |
 | บริการส่งอีเมลแบบ SMTP  | ส่งรหัสยืนยันและแจ้งเตือน ต้องยืนยันโดเมนกับผู้ให้บริการก่อน (ตั้ง DNS ตามที่เขาบอก) ถ้าไม่มี ระบบไม่ start             |
 | บัญชี Cloudflare      | สร้าง Turnstile widget กันบอท (hostname = โดเมนของหอ) จะได้ site key และ secret key ไม่ต้องย้าย DNS ไป Cloudflare |
+| Bucket แบบ S3-compatible | เก็บ backup ทุกวัน ใช้คนละผู้ให้บริการกับ server ดู [Backup และ restore](#backup-และ-restore) เว็บทดลองที่ไม่มีข้อมูลจริงยังไม่ต้องมีก็ได้ |
 | สิทธิ์ใน GitHub repo นี้ | เพิ่ม deploy key และสร้าง token สำหรับโหลด image                                                    |
 
 ### Hosting ที่แนะนำ
@@ -73,6 +75,7 @@ nano /opt/tew-resident/.env
 
 ใส่ค่าทุกบรรทัดที่เป็น `CHANGE_ME` และเปลี่ยน `DOMAIN` คำอธิบายของแต่ละค่าอยู่ในไฟล์ บันทึกใน nano ด้วย Ctrl+O, Enter แล้วออกด้วย Ctrl+X
 
+- หัวข้อ `Backup` ในไฟล์: ทำตาม [ตั้งค่า backup](#ตั้งค่า-backup) หรือถ้าเป็นเว็บทดลองที่ไม่มีข้อมูลจริง ให้ลบค่าหลัง `=` ของ 4 บรรทัดนั้น (`RESTIC_*`, `AWS_*`) ระบบจะรันได้และเตือนทุกครั้งที่ deploy ว่าไม่มี backup
 - `SITE_INDEXABLE` ให้เป็น `false` ไว้ก่อน Google จะได้ไม่เก็บข้อมูลตัวอย่าง
 - ถ้าไม่ได้ตั้ง DNS ของ `www` ให้ลบ `true` หลัง `REDIRECT_WWW=`
 
@@ -127,6 +130,8 @@ dorm exec api node dist/cli.js admin-create
 - [ ] `/robots.txt` เป็น `Disallow: /`
 - [ ] จากคอมพิวเตอร์ของตัวเอง `nc -vz -w 5 dorm.example.com 5432` ต้อง**ต่อไม่ได้**
 - [ ] ทำ [ตรวจ IP ของผู้เข้าชม](#ตรวจ-ip-ของผู้เข้าชม)
+- [ ] ถ้ามีข้อมูลจริง: `dorm exec backup backup.sh` จบด้วย `done` และทำ [ซ้อม restore](#ซ้อม-restore) ผ่าน
+- [ ] ตั้ง [การเฝ้าดูพื้นที่ disk](#เฝ้าดูพื้นที่-disk)
 - [ ] ตั้งบริการ uptime monitor ให้เปิด `https://dorm.example.com/` และ `/api/health` ทุก 5 นาที และแจ้งเตือนเมื่อไม่ได้ 200
 
 ### ตรวจ IP ของผู้เข้าชม
@@ -196,45 +201,163 @@ scripts/rollback.sh <sha>    # หรือเลือกจาก ls -t /opt/t
 
 ## Backup และ restore
 
-> ตอนนี้มีเฉพาะสำเนาฐานข้อมูลก่อน deploy ซึ่ง**อยู่บน server เครื่องเดียวกันและไม่มีรูป** ถ้า server เสียจะหายทั้งหมด ต้องมี backup อัตโนมัตินอกเครื่องก่อนรับข้อมูลจริงของลูกค้า
+service `backup` ทำงานเองทุกวันเวลา **02:00 เวลาไทย** ไม่ว่า server จะตั้งเขตเวลาไว้อย่างไร
 
-### สำเนาฐานข้อมูลเอง
+1. สำเนาฐานข้อมูล พร้อมจำนวนแถวของทุกตาราง และอ่านสำเนากลับมาตรวจว่าครบ
+2. เข้ารหัส แล้วส่งฐานข้อมูลและรูปทั้งหมดไปที่ bucket นอก server ด้วยโปรแกรม restic
+3. ลบของเก่า เหลือรายวัน 14 ชุด รายสัปดาห์ 8 ชุด และรายเดือน 6 ชุด
+4. ทุกวันอาทิตย์ ตรวจว่า backup ใน bucket ไม่เสีย
+5. เมื่อสำเร็จทุกขั้นเท่านั้น จึงแจ้งบริการเฝ้าดู (heartbeat)
+
+ถ้าไม่สำเร็จ หรือ server ปิดอยู่ตอน 02:00 ระบบลองใหม่ทุกชั่วโมงจนกว่าจะสำเร็จ
+
+**ข้อมูลที่กรอกหลัง backup ล่าสุดจะหายถ้า server เสีย** คือไม่เกินประมาณ 1 วัน รูปที่อัปโหลดระหว่าง backup อาจติดไปโดยไม่มีข้อมูลอ้างถึง ซึ่งไม่มีผลอะไร ถ้ามีรูปถูกลบระหว่างนั้น ระบบทำ backup รอบนั้นใหม่ให้เอง
+
+### ตั้งค่า backup
+
+1. สร้าง bucket แบบ S3-compatible 1 ถัง สำหรับหอนี้เท่านั้น เลือก**ผู้ให้บริการคนละเจ้ากับ server** (เช่น Backblaze B2 ตรวจราคาและเงื่อนไขที่เว็บของเขาก่อน) และต้องเป็น bucket แบบ private
+2. สร้าง key ที่อ่าน เขียน และลบไฟล์ได้ใน bucket นี้เท่านั้น
+3. สร้างรหัสเข้ารหัสด้วย `openssl rand -hex 32`
+4. **เก็บรหัสในข้อ 3 ไว้นอก server เดี๋ยวนี้** ใน password manager และอีกหนึ่งที่ที่เจ้าของหอเปิดได้ พร้อมชื่อ bucket และ key
+
+   > **ถ้า `RESTIC_PASSWORD` หาย backup ทั้งหมดเปิดไม่ได้อีกเลย** ผู้ให้บริการ bucket หรือใครก็ช่วยไม่ได้ และถ้ารหัสนี้อยู่บน server ที่เดียว วันที่ server เสียก็หายไปพร้อมกัน
+
+5. ใส่ใน `/opt/tew-resident/.env` แล้ว [deploy sha เดิม](#แก้ค่าใน-env)
+
+   | ค่า                                             | ใส่อะไร                                                                        |
+   | ---------------------------------------------- | ---------------------------------------------------------------------------- |
+   | `RESTIC_REPOSITORY`                            | `s3:https://<endpoint ของผู้ให้บริการ>/<ชื่อ bucket>`                               |
+   | `RESTIC_PASSWORD`                              | รหัสในข้อ 3 อย่าเปลี่ยนภายหลัง                                                     |
+   | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`   | key ในข้อ 2 (ใช้ชื่อนี้กับทุกเจ้า ไม่ใช่เฉพาะ AWS)                                     |
+   | `BACKUP_HEARTBEAT_URL`                         | ที่อยู่จากบริการ heartbeat ดูด้านล่าง ไม่บังคับ แต่ควรมี                                 |
+
+6. ทำ backup ครั้งแรกทันที แล้ว[ซ้อม restore](#ซ้อม-restore):
+
+   ```sh
+   dorm exec backup backup.sh
+   ```
+
+   บรรทัดสุดท้ายต้องเป็น `backup: done in ...`
+
+ถ้าไม่ตั้งค่าเลย เว็บรันได้ แต่ทุกครั้งที่ deploy จะมี `WARNING: THERE IS NO BACKUP OF THIS SITE` และ `dorm ps` แสดง `backup` เป็น `unhealthy` ถ้าตั้งไม่ครบ หรือเปิด `SITE_INDEXABLE=true` โดยไม่มี backup ระบบจะไม่ยอม deploy **อย่ารับข้อมูลจริงของลูกค้าก่อนมี backup**
+
+### รู้ได้อย่างไรว่า backup ยังทำงาน
+
+- **Heartbeat (แนะนำ):** สมัครบริการเฝ้าดูงานตามเวลา (cron monitoring) ตั้งให้รอสัญญาณทุก 1 วัน และเผื่อเวลา 3 ชั่วโมง นำ URL ที่ได้ไปใส่ใน `BACKUP_HEARTBEAT_URL` วันไหนไม่มีสัญญาณ บริการจะส่งอีเมลหาเรา แม้ server ดับไปแล้วก็รู้ URL นี้เป็นความลับ
+- **ดูเอง:**
+
+  ```sh
+  dorm exec backup backup.sh --status   # backup ล่าสุดเมื่อไร
+  dorm ps                               # backup ต้องเป็น healthy
+  dorm logs --tail 50 backup            # สาเหตุ ถ้าไม่สำเร็จ
+  ```
+
+  `unhealthy` แปลว่าไม่มี backup ที่สำเร็จมาเกิน 26 ชั่วโมง
+
+`WARNING: ... picture files are in the database but not on the server` แปลว่ามีรูปหายจาก server อยู่ก่อนแล้ว ส่วนอื่น backup ครบ
+
+### ซ้อม restore
+
+backup ที่ไม่เคยลอง restore คือ backup ที่ยังไม่รู้ว่าใช้ได้ ให้ซ้อมก่อนเปิดใช้งานจริง แล้วเดือนละครั้ง เว็บไม่หยุดและไม่เปลี่ยน
 
 ```sh
-cd /opt/tew-resident
-(umask 077; dorm exec -T db pg_dump -Fc -U tew tew_resident >backups/manual-$(date +%Y%m%d-%H%M).dump)
+cd /opt/tew-resident/repo
+deploy/backup/restore.sh latest --with-uploads --target-db rehearsal
+dorm exec db dropdb -U tew rehearsal
 ```
+
+ต้องเห็น `rows, as in the backup`, `picture files are there` และ `the backup works` ต้องมีพื้นที่ disk ว่างพอสำหรับข้อมูลอีกหนึ่งชุด ถ้าไม่พอ คำสั่งจะหยุดเอง
+
+### Restore จาก backup
+
+**ข้อมูลที่เกิดหลังเวลาของ backup จะหายจากเว็บ** ใช้เมื่อข้อมูลเสียหายเท่านั้น ถ้าแค่เวอร์ชันใหม่มีปัญหา ให้ใช้ [Rollback](#rollback)
+
+```sh
+cd /opt/tew-resident/repo
+deploy/backup/restore.sh --list                    # มี backup วันไหนบ้าง
+deploy/backup/restore.sh latest --with-uploads     # ชุดล่าสุด หรือใส่รหัสในช่อง ID แทน latest
+```
+
+สิ่งที่เกิดขึ้น:
+
+1. ระหว่างที่เว็บยังรันอยู่ สคริปต์ restore ลง**ฐานข้อมูลใหม่** เทียบจำนวนแถวทุกตาราง ตรวจว่ารูปครบ และปรับให้เข้ากับเวอร์ชันที่รันอยู่ (backup จากเวอร์ชันเก่าจึงใช้ได้)
+2. สคริปต์ถามให้พิมพ์ชื่อโดเมนเพื่อยืนยัน อ่านคำเตือนก่อน พิมพ์อย่างอื่นคือยกเลิก
+3. เว็บหยุดประมาณครึ่งนาที สลับฐานข้อมูล แล้วกลับมาเอง
+
+- **ถ้าไม่สำเร็จที่ขั้นไหน หรือกด Ctrl+C เว็บจะกลับไปใช้ข้อมูลเดิม** ข้อความสุดท้ายคือ `NOT RESTORED` ความหมายของ exit code เหมือน [deploy](#อัปเดตเป็นเวอร์ชันใหม่)
+- ไม่ใส่ `--with-uploads` คือคืนเฉพาะฐานข้อมูล ถ้ามีรูปที่หายไป สคริปต์จะบอกก่อนถามยืนยัน
+- รูปที่มีอยู่ไม่ถูกลบ มีแต่เติมรูปที่ขาด
+- ข้อมูลก่อน restore ยังอยู่ในชื่อ `before_restore_<เวลา>` ถ้าเลือกผิดชุด ให้สลับกลับ:
+
+  ```sh
+  deploy/backup/restore.sh --switch-to before_restore_<เวลา>
+  ```
+
+- ตรวจเว็บแล้วแน่ใจว่าไม่ใช้ข้อมูลเดิมอีก (รูปและข้อมูลถูกต้อง) ให้ลบเพื่อคืนพื้นที่ คำสั่งนี้ลบ `databases/` ในโฟลเดอร์รูปด้วย งานเก็บกวาดของ worker จึงกลับมาลบรูปที่ไม่มีใครใช้ได้ ก่อนหน้านั้นมันเก็บรูปไว้ทั้งหมดเผื่อต้องสลับกลับ:
+
+  ```sh
+  deploy/backup/restore.sh --finish
+  ```
+
+### Server เสียทั้งเครื่อง
+
+ต้องมี `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` และ key ของ bucket ที่เก็บไว้นอก server
+
+1. ทำ [เตรียม server](server-bootstrap.md) บนเครื่องใหม่ แล้วชี้ DNS มาที่เครื่องใหม่
+2. ทำ [Deploy ครั้งแรก](#deploy-ครั้งแรก) ขั้นที่ 1–3 ใส่ค่า backup **ชุดเดิม** ส่วน `POSTGRES_PASSWORD` และ `AUTH_HMAC_KEY` สร้างใหม่ได้ เว็บจะยังว่างอยู่ และจะมีคำเตือนว่า `Restore the last one first` ซึ่งถูกต้อง ระบบจะไม่เอาฐานข้อมูลว่างไปทับ backup เดิม
+3. **ไม่ต้อง seed** ให้ restore:
+
+   ```sh
+   deploy/backup/restore.sh latest --with-uploads
+   ```
+
+4. ตรวจตาม [ตรวจว่าใช้ได้จริง](#6-ตรวจว่าใช้ได้จริง) บัญชี admin เดิมใช้ได้เลย
+5. `dorm exec backup backup.sh` แล้วเมื่อแน่ใจ `deploy/backup/restore.sh --finish`
 
 ### Restore จากสำเนา
 
-**ข้อมูลที่เกิดหลังเวลาของสำเนาจะหายจากเว็บ** ใช้เมื่อข้อมูลเสียหายเท่านั้น ถ้าแค่เวอร์ชันใหม่มีปัญหา ให้ใช้ [Rollback](#rollback)
+`scripts/deploy.sh` สำเนาฐานข้อมูลไว้ที่ `/opt/tew-resident/backups` ก่อน deploy ทุกครั้ง (เก็บ 10 ไฟล์ล่าสุด) ไฟล์เหล่านี้อยู่บน server เครื่องเดียวกันและ**ไม่มีรูป** จึงใช้แทน backup ไม่ได้
 
 ```sh
-cd /opt/tew-resident
-ls -t backups                                     # เลือกไฟล์
-dorm exec -T db createdb -U tew restored
-dorm exec -T db pg_restore -U tew -d restored --exit-on-error <backups/<ไฟล์>.dump
+ls -t /opt/tew-resident/backups
+deploy/backup/restore.sh --from-file /opt/tew-resident/backups/predeploy-<เวลา>.dump
 ```
 
-ถ้ามี error ให้หยุดตรงนี้ เว็บยังใช้ฐานข้อมูลเดิมอยู่ ลบตัวที่ restore ไม่สำเร็จด้วย `dorm exec db dropdb -U tew restored` ถ้าไม่มี error ให้สลับ:
+ขั้นตอนและการยืนยันเหมือนด้านบน ถ้าต้องการสำเนาเองก่อนทำอะไรเสี่ยง:
 
 ```sh
-dorm stop api worker web
-dorm exec -T db psql -U tew -d postgres -v ON_ERROR_STOP=1 \
-  -c 'ALTER DATABASE tew_resident RENAME TO before_restore' \
-  -c 'ALTER DATABASE restored RENAME TO tew_resident'
-dorm run --rm migrate
-dorm run --rm migrate rm -rf /data/uploads/databases
-dorm start api worker web
+(umask 077; dorm exec -T db pg_dump -Fc -U tew tew_resident >/opt/tew-resident/backups/manual-$(date +%Y%m%d-%H%M).dump)
 ```
 
-บรรทัด `rm -rf` ลบแค่เครื่องหมายที่บอกว่าโฟลเดอร์รูปเป็นของฐานข้อมูลไหน ไม่ได้ลบรูป ฐานข้อมูลเดิมยังอยู่ในชื่อ `before_restore` เมื่อแน่ใจแล้วว่าไม่ใช้ ลบด้วย `dorm exec db dropdb -U tew before_restore`
+### เฝ้าดูพื้นที่ disk
+
+ถ้า disk เต็ม ฐานข้อมูลจะหยุด รูปที่อัปโหลดคือส่วนที่โตเรื่อย ๆ ให้ตั้งการแจ้งเตือนเมื่อใช้**เกิน 80%** เลือกอย่างใดอย่างหนึ่ง:
+
+- ถ้าหน้าเว็บของผู้ให้บริการ server ตั้งการแจ้งเตือน disk ได้ ให้ตั้งที่ 80%
+- หรือสร้าง heartbeat **อีกตัว** (คนละ URL กับ backup) ที่รอสัญญาณทุก 1 ชั่วโมง แล้วรัน `crontab -e` ด้วย user `deploy` เพิ่มบรรทัดนี้ เมื่อ disk ใช้ถึง 80% สัญญาณจะหยุดและบริการจะส่งอีเมล:
+
+  ```
+  */30 * * * * [ "$(df --output=pcent / | tr -dc 0-9)" -lt 80 ] && curl -fsS -m 10 -o /dev/null <URL ของ heartbeat>
+  ```
+
+ทุกครั้งที่ backup เสร็จ log จะมี `WARNING: the disk of the server is ...% full` ด้วยถ้าถึง 80%
+
+เมื่อใช้เกิน 80%:
+
+```sh
+df -h /
+docker system df                          # อะไรใช้พื้นที่
+deploy/backup/restore.sh --finish         # ข้อมูลเก่าที่ restore เก็บไว้ (ถามยืนยันก่อนลบ)
+docker image prune -a                     # image ที่ไม่มี container ใช้ โหลดใหม่ได้
+```
+
+ถ้ายังไม่พอ ให้เพิ่ม disk กับผู้ให้บริการ **ห้ามใช้** `docker volume prune` หรือ `docker system prune --volumes`
 
 ## Secrets
 
 รหัสลับทั้งหมดอยู่ใน `/opt/tew-resident/.env` บน server เท่านั้น (mode 600 อ่านได้เฉพาะ user `deploy`)
 
-- ห้ามใส่ใน git, แชต, อีเมล หรือภาพหน้าจอ และเก็บสำเนาไว้ใน password manager
+- ห้ามใส่ใน git, แชต, อีเมล หรือภาพหน้าจอ และเก็บสำเนาไว้ใน password manager โดยเฉพาะ `RESTIC_PASSWORD` ซึ่งถ้าหาย backup ทั้งหมดใช้ไม่ได้
 - อย่าใช้ `dorm config` ในที่ที่คนอื่นเห็นหน้าจอ เพราะพิมพ์รหัสทั้งหมด
 - โฟลเดอร์ `backups/` มีข้อมูลส่วนตัวของลูกค้า ให้ดูแลเหมือนรหัสลับ
 
@@ -244,6 +367,8 @@ dorm start api worker web
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `SMTP_URL`, `TURNSTILE_*`                    | สร้างค่าใหม่กับผู้ให้บริการ → แก้ `.env` → deploy sha เดิม → ยกเลิกค่าเก่า                                     |
 | `AUTH_HMAC_KEY`                              | แก้ `.env` → deploy sha เดิม (รหัสในอีเมลที่ส่งไปแล้วจะใช้ไม่ได้)                                          |
+| `AWS_*` ของ backup                            | สร้าง key ใหม่ → แก้ `.env` → deploy sha เดิม → ลบ key เก่า                                            |
+| `RESTIC_PASSWORD`                            | อย่าเปลี่ยน ค่าใหม่เปิด backup เดิมไม่ได้                                                                  |
 | `POSTGRES_PASSWORD`                          | ดูด้านล่าง แก้ `.env` อย่างเดียวไม่พอ                                                                  |
 | token ของ GHCR                               | สร้าง token ใหม่ → `docker login ghcr.io` → ลบ token เก่าใน GitHub                                  |
 
@@ -310,9 +435,10 @@ dorm run --rm migrate
 
 **ตอนเปิดใช้งานจริง (go-live):** เมื่อข้อมูลหอเป็นของจริงทั้งหมดแล้ว
 
-1. ตั้ง `SITE_INDEXABLE=true` ใน `.env` แล้ว [deploy sha เดิม](#แก้ค่าใน-env)
-2. ตรวจว่า `https://dorm.example.com/robots.txt` ไม่ใช่ `Disallow: /` ทั้งเว็บแล้ว และ `/sitemap.xml` มีห้องจริงครบ
-3. ใน Search Console → **Sitemaps** ส่ง `https://dorm.example.com/sitemap.xml`
+1. ต้องมี [backup](#ตั้งค่า-backup) และซ้อม restore แล้ว ไม่เช่นนั้นข้อถัดไปจะถูกปฏิเสธ
+2. ตั้ง `SITE_INDEXABLE=true` ใน `.env` แล้ว [deploy sha เดิม](#แก้ค่าใน-env)
+3. ตรวจว่า `https://dorm.example.com/robots.txt` ไม่ใช่ `Disallow: /` ทั้งเว็บแล้ว และ `/sitemap.xml` มีห้องจริงครบ
+4. ใน Search Console → **Sitemaps** ส่ง `https://dorm.example.com/sitemap.xml`
 
 Google อาจใช้เวลาหลายวันหรือนานกว่านั้นกว่าจะแสดงผล และไม่รับประกันว่าจะเก็บทุกหน้า
 
@@ -331,7 +457,7 @@ Google อาจใช้เวลาหลายวันหรือนาน�
 
 ```sh
 dorm ps                                             # อะไรรันอยู่บ้าง
-dorm logs --tail 100 -f api                         # ดู log (api, worker, web, caddy, db) ออกด้วย Ctrl+C
+dorm logs --tail 100 -f api                         # ดู log (api, worker, web, caddy, db, backup) ออกด้วย Ctrl+C
 dorm restart worker                                 # restart ทีละตัว
 dorm exec worker node dist/cli.js jobs run dispatch  # ส่งอีเมลที่ค้างทันที
 df -h /                                             # พื้นที่ disk เหลือเท่าไร
@@ -354,6 +480,10 @@ docker stats --no-stream                            # หน่วยควา�
 | login แล้วกลับมาหน้า login เดิม                          | เปิดเว็บด้วยที่อยู่ที่ไม่ใช่ `https://<DOMAIN>` หรือมี proxy อื่นคั่นหน้า Caddy cookie ใช้ได้กับ https เท่านั้น                                                                                                      |
 | ผู้ใช้หลายคนได้ "ลองใหม่ภายหลัง" พร้อมกัน                      | ระบบเห็นทุกคนเป็น IP เดียวกัน ทำ [ตรวจ IP ของผู้เข้าชม](#ตรวจ-ip-ของผู้เข้าชม)                                                                                                                              |
 | `password authentication failed` หลังแก้ `.env`        | แก้ `POSTGRES_PASSWORD` อย่างเดียว ดู [เปลี่ยนรหัส](#เปลี่ยนรหัส)                                                                                                                                       |
+| `WARNING: THERE IS NO BACKUP OF THIS SITE`          | ท้ายข้อความบอกสาเหตุ: ยังไม่ได้ [ตั้งค่า backup](#ตั้งค่า-backup), รหัสหรือ key ผิด, ต่อ bucket ไม่ได้ หรือเป็นเครื่องใหม่ที่ยังไม่ได้ restore เว็บรันปกติ แต่ต้องแก้                                                       |
+| `the repository has backups that this server did not make` | server นี้ยังไม่เคย backup แต่ใน bucket มีของเดิม ให้ [restore](#server-เสียทั้งเครื่อง) ก่อน ถ้าแน่ใจว่าไม่ต้องการของเดิม: `dorm exec backup backup.sh --this-is-right`                                        |
+| `this is not the repository of the backups before`  | `RESTIC_REPOSITORY` เปลี่ยนไปจากเดิม ถ้าพิมพ์ผิดให้แก้ ถ้าตั้งใจย้าย bucket: `dorm exec backup backup.sh --this-is-right`                                                                                       |
+| `refused ... .env has changed since the last deployment` | แก้ `.env` แล้วยังไม่ได้ deploy ให้ deploy sha เดิมก่อน restore                                                                                                                                       |
 | `/api/health` เป็น `"jobs":"stale"`                   | worker ไม่ทำงาน ดู `dorm logs --tail 100 worker` แล้ว `dorm restart worker`                                                                                                                       |
 | อัปโหลดรูปไม่ได้ (413)                                   | ไฟล์ใหญ่เกิน 5 MB ให้ย่อรูปก่อน                                                                                                                                                                      |
 | `Pool overlaps with other one on this address space` | network ของ container ชนกับของเดิม ตั้ง `STACK_NET` (และ `STACK_NET6`) ใน `.env` เป็นค่าอื่น                                                                                                               |

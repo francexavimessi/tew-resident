@@ -1,5 +1,5 @@
-# A push to main: every check of ci.yml, then the two images that those checks tested go to
-# ghcr.io/<owner>/tew-resident-{api,web}:<sha>. A server gets them with scripts/deploy.sh.
+# A push to main: every check of ci.yml, then the images that those checks tested go to
+# ghcr.io/<owner>/tew-resident-{api,web,backup}:<sha>. A server gets them with scripts/deploy.sh.
 name: release
 
 on:
@@ -37,7 +37,7 @@ jobs:
           registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}
           trap 'docker logout ghcr.io' EXIT
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
-          for app in api web; do
+          for app in api web backup; do
             image=$registry/tew-resident-$app:$GITHUB_SHA
             docker tag "tew-smoke-$app:local" "$image"
             docker push "$image"

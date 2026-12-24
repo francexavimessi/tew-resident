@@ -156,7 +156,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Builds both images.
+      # Builds the images of the API and the web server.
       - run: scripts/smoke.sh
       - name: scripts/smoke.sh with the other dorm
         env:
@@ -164,11 +164,11 @@ jobs:
         run: scripts/smoke.sh
       - run: scripts/check-docs.sh
       # Deploys the images of the last run to a production stack, with failures and a rollback. It
-      # also checks deploy/compose.prod.yaml with `config -q`.
+      # also checks deploy/compose.prod.yaml with `config -q`, and builds the image of the backup.
       - run: scripts/prod-smoke.sh
       # `lighthouse` measures these very images, and release.yml publishes them. In the cache and not
       # an artifact: artifacts count against the storage of the account, and these are large.
-      - run: docker save -o images.tar tew-smoke-api:local tew-smoke-web:local
+      - run: docker save -o images.tar tew-smoke-api:local tew-smoke-web:local tew-smoke-backup:local
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: images.tar

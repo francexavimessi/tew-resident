@@ -30,7 +30,13 @@ Deploy ครั้งแรก
 อัปเดตเป็นเวอร์ชันใหม่
 Rollback
 Backup และ restore
+ตั้งค่า backup
+รู้ได้อย่างไรว่า backup ยังทำงาน
+ซ้อม restore
+Restore จาก backup
+Server เสียทั้งเครื่อง
 Restore จากสำเนา
+เฝ้าดูพื้นที่ disk
 Secrets
 ติดตั้งให้หอใหม่
 Google Search Console
@@ -46,8 +52,8 @@ Docker
 GHCR
 EOS
 
-# What the steps of AC-38 cannot do without.
-for text in TXT sitemap.xml SITE_INDEXABLE JSON-LD; do
+# What the steps of AC-38, and a restore on a new server, cannot do without.
+for text in RESTIC_PASSWORD BACKUP_HEARTBEAT_URL '80%' TXT sitemap.xml SITE_INDEXABLE JSON-LD; do
   grep -qF "$text" "$GUIDE" || problem "$GUIDE does not mention $text"
 done
 
@@ -57,7 +63,7 @@ for file in "$GUIDE" "$BOOTSTRAP"; do
   done < <(grep -oE '\]\([^)#:]+' "$file" | cut -c 3- | sort -u)
   while IFS= read -r script; do
     [[ -x $script ]] || problem "$file names $script, which does not exist"
-  done < <(grep -oE 'scripts/[a-z-]+\.sh' "$file" | sort -u)
+  done < <(grep -oE '(scripts|deploy/backup)/[a-z-]+\.sh' "$file" | sort -u)
 done
 
 # Every setting of the production stack is explained. These are for tests, or made by compose.

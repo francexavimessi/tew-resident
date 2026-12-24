@@ -6,7 +6,8 @@
 #   scripts/smoke.sh && scripts/prod-smoke.sh
 #
 #   SMOKE_PROJECT     compose project: `tew-smoke-prod` (the default), or another `tew-smoke-<name>`
-#   SMOKE_IMAGES      the images to test, without `-api:local` and `-web:local` (tew-smoke)
+#   SMOKE_IMAGES      the images to test, without `-api:local` and `-web:local` (tew-smoke). The
+#                     one of the backup is built here
 #   SMOKE_HTTP_PORT, SMOKE_HTTPS_PORT   where the site is published on 127.0.0.1 (18180, 18443)
 #   SMOKE_NET, SMOKE_NET6               start of its networks (10.213.82, fd5e:7d0a:82)
 #   SMOKE_KEEP=1      leave the stack and its folder at the end, to look at them
@@ -75,7 +76,7 @@ finish() {
       [[ $code -ne 0 ]] || code=1
     fi
     for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA"; do
-      docker image rm "$PROJECT-api:$sha" "$PROJECT-web:$sha" >/dev/null 2>&1 || true
+      docker image rm "$PROJECT-api:$sha" "$PROJECT-web:$sha" "$PROJECT-backup:$sha" >/dev/null 2>&1 || true
     done
     rm -rf "$BASE"
   fi
@@ -181,10 +182,16 @@ compose down -v --remove-orphans >/dev/null 2>&1 || true
 ends_with 2 'deploy.sh with a CHANGE_ME' scripts/deploy.sh "$FIRST"
 says 'CHANGE_ME.*: SMTP_URL' 'deploy.sh does not name the setting that is missing'
 set_env SMTP_URL smtp://127.0.0.1:1025
+ends_with 2 'deploy.sh with a CHANGE_ME of the backup' scripts/deploy.sh "$FIRST"
+says 'CHANGE_ME.*: RESTIC_REPOSITORY RESTIC_PASSWORD AWS' 'deploy.sh does not ask for the backup'
+# A demo without a backup. scripts/backup-restore-test.sh has one.
+for name in RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do set_env "$name" ''; done
+docker build -q -t "$IMAGES-backup:local" deploy/backup >/dev/null
 compose --profile '*' config -q
 for sha in "$FIRST" "$SECOND" "$BROKEN" "$EXTRA"; do
   docker tag "$IMAGES-api:local" "$PROJECT-api:$sha"
   docker tag "$IMAGES-web:local" "$PROJECT-web:$sha"
+  docker tag "$IMAGES-backup:local" "$PROJECT-backup:$sha"
 done
 
 # Somebody else's container with our name, such as the development stack.
@@ -353,12 +360,16 @@ say 'logs have no query strings'
 
 # --- The containers -----------------------------------------------------------------------------
 
-for service in db api worker web caddy; do
+for service in db api worker web caddy backup; do
   id=$(compose ps -q "$service")
   [[ $(docker inspect -f '{{.HostConfig.Memory}}' "$id") -gt 0 ]] || fail "$service has no memory limit"
   ports=$(docker inspect -f '{{range $port, $to := .NetworkSettings.Ports}}{{range $to}}{{$port}} {{end}}{{end}}' "$id")
   [[ $service == caddy || -z $ports ]] || fail "$service is published on this machine: $ports"
 done
+id=$(compose ps -q backup)
+[[ $(compose exec -T backup id -u) != 0 ]] || fail 'the backup runs as root'
+mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}' "$id")
+[[ $mounts == *'/data/uploads:false '* && $mounts != *docker.sock* ]] || fail "the backup has too many rights: $mounts"
 # On a machine where nothing else has it.
 if [[ -z $(docker ps -q --filter publish=5432) ]] && (: </dev/tcp/127.0.0.1/5432) 2>/dev/null; then
   fail 'port 5432 is open'
@@ -406,13 +417,28 @@ say 'three deployments that failed went back by themselves'
 
 awk '{ print } /^services:/ { print "  extra:\n    image: caddy:2.11" }' deploy/compose.prod.yaml \
   >"$WORK/extra/deploy/compose.prod.yaml"
+# One from before the backup.
+mkdir -p "$WORK/before/deploy"
+cp deploy/Caddyfile "$WORK/before/deploy/"
+awk '/^  [a-z_]+:/ { skip = /^  (backup|restore):/ } /^[a-z]/ { skip = 0 } !skip' deploy/compose.prod.yaml \
+  >"$WORK/before/deploy/compose.prod.yaml"
+service() { docker ps -a --format '{{.Names}}' | grep -x "$PROJECT-$1-1" >/dev/null; }
+
+ends_with 0 'a release from before the backup' env TEW_SOURCE="$WORK/before" scripts/deploy.sh "$SECOND"
+says 'WARNING: NO BACKUP' 'deploy.sh does not say that this release has no backup'
+if service backup; then fail 'the backup of another release still runs'; fi
 TEW_SOURCE=$WORK/extra scripts/deploy.sh "$EXTRA"
 runs "$EXTRA"
-has_extra() { docker ps -a --format '{{.Names}}' | grep -x "$PROJECT-extra-1" >/dev/null; }
-has_extra || fail 'the added service does not run'
+service extra || fail 'the added service does not run'
+service backup || fail 'the backup does not run'
 scripts/rollback.sh
+runs "$SECOND"
+if service extra || service backup; then fail 'an added service is still there after the rollback'; fi
+# deploy.sh has removed the images of the oldest release; a server downloads them again.
+for app in api web backup; do docker tag "$IMAGES-$app:local" "$PROJECT-$app:$FIRST"; done
+scripts/rollback.sh "$FIRST"
 runs "$FIRST"
-is_up 'after the rollback'
-if has_extra; then fail 'the added service is still there after the rollback'; fi
+service backup || fail 'the backup did not come back with its release'
+is_up 'after the rollbacks'
 [[ ! -e $BASE/.deploy-lock ]] || fail 'the lock was left behind'
-say 'rollback.sh went back and removed the added service'
+say 'rollback.sh went back and removed the added services'

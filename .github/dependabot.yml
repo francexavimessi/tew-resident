@@ -34,3 +34,10 @@ updates:
     ignore:
       - dependency-name: postgres
         update-types: [version-update:semver-major]
+
+  # Alpine of the backup image, and with it the PostgreSQL client. A new Alpine branch may not have
+  # the client for the PostgreSQL that runs: the build fails then.
+  - package-ecosystem: docker
+    directory: /deploy/backup
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }

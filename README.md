@@ -47,8 +47,10 @@ packages/shared         โค้ดที่ web และ api ใช้ร่�
 compose.yaml            stack บนเครื่องครบชุด: db, mailpit, migrate, api, worker, web, caddy
 deploy/Caddyfile        เส้นทางของ Caddy ใช้ร่วมกันทั้งบนเครื่องและ production
 deploy/compose.prod.yaml  stack ของ production รันด้วย scripts/deploy.sh บน server เท่านั้น
+deploy/backup/          image ของ backup ทุกวัน และ restore.sh
 scripts/smoke.sh        ทดสอบ stack ทั้งชุดใน project แยก แล้วลบทิ้งเอง
 scripts/prod-smoke.sh   ทดสอบ stack ของ production การ deploy ที่ล้ม และ rollback แบบเดียวกัน
+scripts/backup-restore-test.sh  backup, ลบ server, restore แล้วเทียบทุกอย่าง
 docs/deploy/            คู่มือ deploy
 ```
 
@@ -113,6 +115,8 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 `scripts/prod-smoke.sh` ใช้ image ที่ `scripts/smoke.sh` build ไว้ (รันต่อกัน) deploy stack ของ production ด้วย `scripts/deploy.sh` ลงโฟลเดอร์ชั่วคราวใน project `tew-smoke-prod` ที่ `https://127.0.0.1:18443` ด้วย certificate ที่ Caddy ออกเอง ตรวจ HTTPS, header, ขนาดไฟล์, log, การปลอม IP, การ deploy ที่ล้มแล้วถอยกลับเอง และ `scripts/rollback.sh` แล้วลบทุกอย่างของตัวเอง
 
+`scripts/backup-restore-test.sh` ใช้ image ชุดเดียวกัน ให้ backup ทำงานตามเวลา ลบ stack ทั้งหมด restore แล้วเทียบจำนวนแถวทุกตาราง, sha256 ของรูป และจำนวนห้อง รวมถึง restore ที่ล้มกลางทาง ใน project `tew-smoke-backup` (ประมาณ 4 นาที) GitHub Actions รันทุกสัปดาห์และเมื่อไฟล์ที่เกี่ยวข้องเปลี่ยน
+
 ## คำสั่ง
 
 รันจาก root ของ repo
@@ -139,15 +143,15 @@ docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
 
 ทุก push รันการตรวจทั้งหมดใน `.github/workflows/ci.yml` และ push ใหม่ยกเลิกรอบเก่าของ branch เดียวกัน
 
-| Job            | ตรวจอะไร                                                                                                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`         |
-| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                                    |
-| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                              |
-| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                                    |
-| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                               |
-| `docker`       | build image ทั้งสองแล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ, `scripts/check-docs.sh` และ `scripts/prod-smoke.sh` |
-| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`              |
+| Job            | ตรวจอะไร                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `quality`      | actionlint, `pnpm audit --prod --audit-level=high`, `pnpm lint`, `pnpm typecheck`, `pnpm test:unit`    |
+| `integration`  | `pnpm test:integration` กับ PostgreSQL 17                                                               |
+| `build`        | `pnpm build` แล้วส่งผลให้ job e2e                                                                         |
+| `e2e`          | Playwright ทุก spec กับ production build แบ่งรันพร้อมกัน 2 ส่วน                                               |
+| `e2e-alt-dorm` | spec ของหน้า public และ SEO กับ `seed/dorm.alt.json` (หอที่ไม่ใช่ 5 ชั้น ชั้นละ 10 ห้อง)                          |
+| `docker`       | build image แล้วรัน `scripts/smoke.sh` กับหอทั้งสองแบบ, `scripts/check-docs.sh` และ `scripts/prod-smoke.sh` |
+| `lighthouse`   | Lighthouse แบบ mobile กับ image จาก job `docker` ใช้ค่ากลางของ 3 รอบ เกณฑ์อยู่ใน `lighthouserc.json`         |
 
 - เมื่อ `e2e` หรือ `lighthouse` ไม่ผ่าน ดาวน์โหลด report ได้จากหน้า run (เก็บ 7 วัน) เปิด trace ด้วย `pnpm --filter @tew-resident/e2e exec playwright show-trace <trace.zip>`
 - PR จาก branch ใน repo นี้ใช้ผลจาก push ไม่รันซ้ำ ส่วน PR จาก fork รันผ่าน `pull-request.yml`

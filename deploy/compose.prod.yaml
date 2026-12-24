@@ -4,6 +4,7 @@
 #
 #   internet :80 :443 -> caddy ─┬─ /api, /media ─> api ─┬─> db
 #                               └─ the rest ─────> web ─┘ (web asks api)     worker ─> db, SMTP
+#   backup, every day at 02:00 in Thailand: db and the pictures ─> a bucket somewhere else
 #
 # There is no `name:` on purpose: whoever starts it must say which project it is (-p).
 #
@@ -47,6 +48,29 @@ x-api: &api
     - uploads:/data/uploads
   depends_on:
     db: { condition: service_healthy }
+
+# The daily backup and the restore: the same image, settings and volume for its state.
+x-backup: &backup
+  <<: *app
+  image: ${IMAGE_PREFIX:?}-backup:${IMAGE_TAG:?}
+  environment:
+    DATABASE_URL: ${DATABASE_URL:-postgres://tew:${POSTGRES_PASSWORD:?}@db:5432/tew_resident}
+    RELEASE: ${IMAGE_TAG:?}
+    # Without these the site runs, and scripts/deploy.sh and `ps` say that there is no backup.
+    RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+    RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+  depends_on:
+    db: { condition: service_healthy }
+  # Ends the processes that the health check and `exec` leave behind.
+  init: true
+  # restic writes it into its locks: the next container can tell that one of these is left over.
+  hostname: backup
+  mem_limit: 256m
+  # A backup can be made again, so it goes first when the whole server runs out of memory.
+  oom_score_adj: 500
 
 services:
   db:
@@ -108,6 +132,29 @@ services:
       PUBLIC_SITE_URL: https://${DOMAIN:?}
     mem_limit: 384m
 
+  # `ps` shows it as unhealthy when the last backup is too old or there is none.
+  backup:
+    <<: *backup
+    volumes:
+      - uploads:/data/uploads:ro
+      - backup:/var/lib/backup
+    healthcheck:
+      test: ['CMD', 'backup.sh', '--status']
+      interval: 60s
+      timeout: 10s
+      retries: 1
+    # For a backup that is running; a longer one is made again within the hour.
+    stop_grace_period: 30s
+
+  # Never part of `up`: deploy/backup/restore.sh runs it. It may write to the pictures.
+  restore:
+    <<: *backup
+    profiles: [tools]
+    volumes:
+      - uploads:/data/uploads
+      - backup:/var/lib/backup
+    restart: 'no'
+
   caddy:
     <<: *service
     image: caddy:2.11
@@ -152,6 +199,9 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME:?}_prod_pgdata
   uploads:
     name: ${COMPOSE_PROJECT_NAME:?}_prod_uploads
+  # Not the backups: only what makes the next one faster, and when the last one was.
+  backup:
+    name: ${COMPOSE_PROJECT_NAME:?}_prod_backup
   caddy_data:
     name: ${COMPOSE_PROJECT_NAME:?}_prod_caddy_data
   caddy_config:
