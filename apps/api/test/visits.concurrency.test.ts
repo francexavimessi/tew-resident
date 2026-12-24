@@ -261,6 +261,22 @@ describe('the schedule changes while people choose', () => {
   });
 });
 
+it('shorter slots: a slot that reaches into the next one and that one, at once, 10 rounds', async () => {
+  for (let round = 1; round <= 10; round += 1) {
+    const [ten, half] = [await slotOn(t.db, '10:00', round), await slotOn(t.db, '10:30', round)];
+    await visitIn(t.db, ten, { minutes: 60 });
+    const outcomes = await race(
+      (tx) => lockVisitSchedule(tx, 'exclusive'),
+      [
+        () => request(`ten${round}@example.test`, ten),
+        () => request(`half${round}@example.test`, half),
+      ],
+    );
+    expect(outcomes.sort()).toEqual(['SLOT_FULL', 'ok']);
+  }
+  expect((await readAdminSchedule(t.db)).affectedVisits).toEqual([]);
+});
+
 describe('the same visit at once', () => {
   it('cancelled by both sides, or cancelled and moved: the first one counts', async () => {
     const holdVisit = (id: string) => (tx: Parameters<typeof create>[0]) =>

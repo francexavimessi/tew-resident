@@ -31,7 +31,7 @@ import { dateOf, longDay, slotTime, slotWhen, WEEKDAYS } from '@/lib/visit-optio
 
 import { changedFields } from './changed-fields';
 import { NO_NOTICE } from './ResultBar';
-import { saveSection } from './save-section';
+import { type Conflict, overConflict, saveSection, type Wanted, withNamed } from './save-section';
 import { useSettings, useUnsaved } from './settings-state';
 import { ConflictBox } from './SettingsForm';
 import { SCHEDULE_ISSUE_TH } from './VisitDetailSheet';
@@ -167,11 +167,7 @@ export function VisitScheduleForm({ schedule: fromPage, serverNow }: VisitSchedu
   /** Before the first try nobody is told about what is only not filled in yet. */
   const [hasTried, setTried] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const [conflict, setConflict] = useState<{
-    now: AdminVisitSchedule;
-    names: string[];
-    mine: Partial<VisitSchedule>;
-  } | null>(null);
+  const [conflict, setConflict] = useState<Conflict<AdminVisitSchedule> | null>(null);
   const [isSending, setSending] = useState(false);
   const isBusy = useRef(false);
   const form = useRef<HTMLFormElement>(null);
@@ -190,13 +186,17 @@ export function VisitScheduleForm({ schedule: fromPage, serverNow }: VisitSchedu
     setConflict(null);
   }
 
-  async function save(from: AdminVisitSchedule, mine: Partial<VisitSchedule> | null = schedule) {
+  /** `replaced`: what another admin has saved, and this is to be saved over it. */
+  async function save(replaced: typeof conflict = null) {
     if (isBusy.current) return;
-    if (!mine) {
+    if (!schedule) {
       flushSync(() => setTried(true));
       form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
     }
+    const wanted: Wanted<Partial<VisitSchedule>, AdminVisitSchedule> = replaced
+      ? overConflict<VisitSchedule, AdminVisitSchedule>(schedule, base, replaced)
+      : { values: schedule, base };
     isBusy.current = true;
     say(NO_NOTICE);
     setSending(true);
@@ -204,13 +204,13 @@ export function VisitScheduleForm({ schedule: fromPage, serverNow }: VisitSchedu
     setConflict(null);
     try {
       const result = await saveSection<Partial<VisitSchedule>, AdminVisitSchedule>({
-        values: mine,
-        base: from,
+        values: wanted.values,
+        base: wanted.base,
         read: readSchedule,
         write: (body) => apiRequest('PUT', PATH, { body, schema: adminVisitScheduleSchema }),
       });
       if (result.kind === 'conflict') {
-        setConflict({ ...result, mine: changedFields(mine, { ...from }) });
+        setConflict(withNamed(result, wanted.named));
       } else if (result.kind === 'unchanged') {
         say({ message: `${NAME}: ยังไม่ได้แก้ไขอะไร` });
       } else {
@@ -259,7 +259,7 @@ export function VisitScheduleForm({ schedule: fromPage, serverNow }: VisitSchedu
       className="space-y-6"
       onSubmit={(event: FormEvent) => {
         event.preventDefault();
-        void save(base);
+        void save();
       }}
     >
       <AffectedVisits visits={latest.affectedVisits} />
@@ -314,9 +314,7 @@ export function VisitScheduleForm({ schedule: fromPage, serverNow }: VisitSchedu
             label: LABELS[name] ?? name,
             value: textOf(conflict.now, name),
           }))}
-          onMine={() => {
-            void save(conflict.now, conflict.mine);
-          }}
+          onMine={() => void save(conflict)}
           onTheirs={() => start(conflict.now)}
         />
       ) : null}

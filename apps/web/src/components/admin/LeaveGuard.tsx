@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { guardBack } from '@/lib/back-guard';
+import { guardLeaving } from '@/lib/leave-guard';
 import { useLeaveWarning } from '@/lib/use-leave-warning';
 
 import { ConfirmDialog } from './ConfirmDialog';
@@ -21,12 +22,13 @@ function wayOut(event: MouseEvent): string | null {
 }
 
 /**
- * While `isActive`, asks before a link, Back or the browser itself leaves the page and what was
- * typed is lost. Moving within the page (its query) is free. Next has no hook for this: the clicks
- * are caught on `window`, before its links see them, and for Back there is back-guard.ts.
+ * While `isActive`, asks before a link, Back, logging out (leave-guard.ts) or the browser itself
+ * leaves the page and what was typed is lost. Moving within the page (its query) is free. Next has
+ * no hook for this: the clicks are caught on `window`, before its links see them, and for Back there
+ * is back-guard.ts.
  */
 export function LeaveGuard({ isActive }: { isActive: boolean }) {
-  const [leave, setLeave] = useState<(() => void) | null>(null);
+  const [leave, setLeave] = useState<(() => unknown) | null>(null);
   const [isLeaving, setLeaving] = useState(false);
   const isGuarding = isActive && !isLeaving;
   useLeaveWarning(isGuarding);
@@ -55,10 +57,12 @@ export function LeaveGuard({ isActive }: { isActive: boolean }) {
       setLeave(() => () => window.history.back());
     };
     window.addEventListener('click', onClick, true);
-    const endGuard = guardBack(onPopState);
+    const endBackGuard = guardBack(onPopState);
+    const endLeaveGuard = guardLeaving((next) => setLeave(() => next));
     return () => {
       window.removeEventListener('click', onClick, true);
-      endGuard();
+      endBackGuard();
+      endLeaveGuard();
     };
   }, [isGuarding]);
 
@@ -68,15 +72,20 @@ export function LeaveGuard({ isActive }: { isActive: boolean }) {
       title="มีข้อมูลที่ยังไม่ได้บันทึก"
       confirmLabel="ออกโดยไม่บันทึก"
       closeLabel="อยู่หน้านี้ต่อ"
-      onClose={() => setLeave(null)}
-      onConfirm={() => {
+      onClose={() => {
+        // Too late to stay once it has begun.
+        if (!isLeaving) setLeave(null);
+      }}
+      onConfirm={async () => {
         // Takes the listeners away first.
-        flushSync(() => {
-          setLeaving(true);
-          setLeave(null);
-        });
-        leave?.();
-        return Promise.resolve();
+        flushSync(() => setLeaving(true));
+        try {
+          await leave?.();
+        } catch (error) {
+          setLeaving(false);
+          throw error;
+        }
+        setLeave(null);
       }}
     >
       <p>ถ้าออกจากหน้านี้ตอนนี้ สิ่งที่แก้ไว้จะหายไป</p>

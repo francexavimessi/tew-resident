@@ -32,6 +32,15 @@ function buildTestApp(overrides: Record<string, string> = {}) {
   return { app, logs, logLines };
 }
 
+describe('time to send a request', () => {
+  it('is longer than the 180 s in which the web app sends an upload, and has an end', () => {
+    const { requestTimeout, headersTimeout } = buildTestApp().app.server;
+    expect(headersTimeout).toBeLessThan(requestTimeout); // or Node ends nothing
+    expect(requestTimeout).toBeGreaterThan(180_000);
+    expect(requestTimeout).toBeLessThanOrEqual(200_000);
+  });
+});
+
 describe('x-request-id', () => {
   it('generates a UUID when the client sends none', async () => {
     const { app } = buildTestApp();

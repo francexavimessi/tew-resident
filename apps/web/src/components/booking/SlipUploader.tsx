@@ -10,6 +10,7 @@ import { type ApiError, isUnauthenticated, toApiError } from '@/lib/api/error';
 import { sendOnce } from '@/lib/api/send-once';
 import { uploadRequest } from '@/lib/api/upload';
 import { waitWhileBusy } from '@/lib/api/wait-while-busy';
+import { useHoldRefresh } from '@/lib/use-refresh-on-return';
 
 import { SlipPicker } from './SlipPicker';
 
@@ -28,6 +29,8 @@ export function SlipUploader({ booking, onDone, onSessionEnded }: SlipUploaderPr
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const isRunning = useRef(false);
+  // People go to their banking app and come back with the file chosen.
+  useHoldRefresh(file !== null || progress !== null);
 
   async function send(slip: File) {
     if (isRunning.current) return;

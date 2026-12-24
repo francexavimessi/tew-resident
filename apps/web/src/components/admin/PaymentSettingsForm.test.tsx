@@ -74,6 +74,29 @@ describe('PaymentSettingsForm (AC-44)', () => {
     expect(preview()).toHaveTextContent('999-9-99999-9');
   });
 
+  it('asks once more for the number that is typed now when it replaces that of another admin', async () => {
+    open(SAVED);
+    fake.server.saved = { ...fake.server.saved, paymentAccountNumber: '555-5-55555-5' };
+    await type(/^เลขบัญชี/, '999-9-99999-1');
+    await save();
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'ถูกต้อง บันทึก' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('เลขบัญชี: 555-5-55555-5');
+
+    await type(/^เลขบัญชี/, '999-9-99999-9');
+    const mine = () => userEvent.click(screen.getByRole('button', { name: 'บันทึกของฉันแทน' }));
+    await mine();
+    expect(fake.sent()).toEqual([]);
+    expect(dialog()).toHaveTextContent('เดิม: 555-5-55555-5');
+    expect(dialog()).toHaveTextContent('999-9-99999-9');
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'กลับไปแก้' }));
+    expect(fake.sent()).toEqual([]);
+
+    await mine();
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'ถูกต้อง บันทึก' }));
+    expect(fake.sent()).toEqual([{ paymentAccountNumber: '999-9-99999-9' }]);
+    expect(preview()).toHaveTextContent('999-9-99999-9');
+  });
+
   it('shows what customers see, which is not what is being typed', async () => {
     open(SAVED);
     expect(preview()).toHaveTextContent('123-4-56789-0');

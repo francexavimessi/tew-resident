@@ -24,6 +24,25 @@ describe('siteUrl (PUBLIC_SITE_URL)', () => {
     expect(() => siteUrl({ NODE_ENV: 'production' })).toThrow(/PUBLIC_SITE_URL must be set/);
   });
 
+  it.each(['http://dorm.example.com', 'http://10.0.0.5:3000', 'http://localhost.example.com'])(
+    'refuses %j in production: links and session cookies need https',
+    (value) => {
+      expect(() => siteUrl({ NODE_ENV: 'production', PUBLIC_SITE_URL: value })).toThrow(
+        /PUBLIC_SITE_URL must be https in production/,
+      );
+      expect(siteUrl({ NODE_ENV: 'development', PUBLIC_SITE_URL: value }).origin).toBe(value);
+    },
+  );
+
+  it.each([
+    'https://dorm.example.com',
+    'http://localhost:3000',
+    'http://127.0.0.1:3910',
+    'http://[::1]:3000',
+  ])('takes %j in production: https, or this very machine', (value) => {
+    expect(siteUrl({ NODE_ENV: 'production', PUBLIC_SITE_URL: value }).origin).toBe(value);
+  });
+
   it.each([
     'dorm.example.com',
     'ftp://dorm.example.com',

@@ -7,7 +7,8 @@ import { floors, users } from './schema';
  * The one order in which transactions lock what they share. Skip what you do not need, but never
  * go back up: two transactions that lock in opposite orders wait for each other for ever.
  *
- *   1. the row of the verification request     verification/service.ts
+ *   1. the row of the verification request,    verification/service.ts
+ *      then the wrong codes of its email       countWrongCode there (an advisory lock)
  *   2. the email                               lockEmail
  *   3. the schedule of viewings, then slots    lockVisitSchedule, visits/place.ts
  *      by start, then the visit                visits/transition.ts, bookings/service.ts
@@ -16,7 +17,8 @@ import { floors, users } from './schema';
  *   6. bookings and tenancies, bookings by id  the guarded UPDATE, expire.ts
  *   7. the room type, then tags by id, then    rooms/choices.ts, catalog/choose-amenities.ts,
  *      amenities by id                         rooms/photos.service.ts
- *   8. accounts: admins by id, then residents  lockActingAdmin, tenancies/account.ts, users/service.ts
+ *   8. accounts: admins by id, then residents  lockActingAdmin, lockActorAndAccount,
+ *                                              tenancies/account.ts, users/service.ts
  *   9. files, by id                            jobs/delete-files.ts
  *
  * 3: whoever puts a visit into a slot shares the schedule and locks the slot; whoever changes the
@@ -34,7 +36,8 @@ import { floors, users } from './schema';
  *
  * 8: every audit row refers to the admin who acts, and that reference locks the admin's row a
  * little (KEY SHARE). Closing an account locks all admins and then the account. So a transaction
- * that locks somebody else's account locks the acting admin first.
+ * that locks the account of a resident locks the acting admin first, and one that locks the account
+ * of an admin, the own one too, takes both by id (`lockActorAndAccount`).
  *
  * 9: saving a reference to a file locks its row a little (KEY SHARE), at any point of a transaction.
  * That cannot be part of a circle: what deletes files that nothing refers to locks nothing after
@@ -67,9 +70,32 @@ export async function lockVisitSchedule(
   );
 }
 
-/** Before the account of somebody else (8). Keeps the admin from being closed, not from acting. */
+/** Before the account of a resident (8). Keeps the admin from being closed, not from acting. */
 export async function lockActingAdmin(tx: Transaction, adminId: string): Promise<void> {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, adminId)).for('key share');
+}
+
+/**
+ * The acting admin, as `lockActingAdmin`, and the account to change, FOR UPDATE, in the order of
+ * (8). Reads the roles first, which never change. An account that does not exist is not an error.
+ */
+export async function lockActorAndAccount(
+  tx: Transaction,
+  adminId: string,
+  userId: string,
+): Promise<void> {
+  const accounts = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(inArray(users.id, [adminId, userId]))
+    .orderBy(sql`${users.role} <> 'ADMIN'`, asc(users.id));
+  for (const { id } of accounts) {
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, id))
+      .for(id === userId ? 'update' : 'key share');
+  }
 }
 
 /** These floors, archived ones too, for whoever removes or restores them (4). */

@@ -239,6 +239,21 @@ describe('loadEnv', () => {
     }
   });
 
+  it.each(['http://dorm.example.test', 'http://localhost.example.test', 'http://10.0.0.7:3000'])(
+    'refuses PUBLIC_SITE_URL=%s in production: links and cookies need https',
+    (PUBLIC_SITE_URL) => {
+      expect(invalidVariables({ ...PRODUCTION, PUBLIC_SITE_URL })).toEqual(['PUBLIC_SITE_URL']);
+      expect(loadEnv({ DATABASE_URL, PUBLIC_SITE_URL }).PUBLIC_SITE_URL).toBe(PUBLIC_SITE_URL);
+    },
+  );
+
+  it.each(['http://localhost:3100', 'http://127.0.0.1:3100', 'http://[::1]:3100'])(
+    'accepts PUBLIC_SITE_URL=%s in production, for a production build on this machine',
+    (PUBLIC_SITE_URL) => {
+      expect(loadEnv({ ...PRODUCTION, PUBLIC_SITE_URL }).PUBLIC_SITE_URL).toBe(PUBLIC_SITE_URL);
+    },
+  );
+
   it('turns off only the channels that nothing depends on', () => {
     const read = (DISABLED_CHANNELS: string) =>
       loadEnv({ DATABASE_URL, DISABLED_CHANNELS }).DISABLED_CHANNELS;

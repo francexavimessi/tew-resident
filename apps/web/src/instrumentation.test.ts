@@ -21,6 +21,20 @@ describe('the start of the web server', () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
+  it('ends with a plain message when the address of the site is not https in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('TURNSTILE_SITE_KEY', '0x4AAAAAAAexample');
+    vi.stubEnv('PUBLIC_SITE_URL', 'http://dorm.example.com');
+    await register();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/PUBLIC_SITE_URL must be https/));
+    expect(exit).toHaveBeenCalledWith(1);
+
+    exit.mockClear();
+    vi.stubEnv('PUBLIC_SITE_URL', 'https://dorm.example.com');
+    await register();
+    expect(exit).not.toHaveBeenCalled();
+  });
+
   it('needs nothing in development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     await register();

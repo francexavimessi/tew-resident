@@ -58,7 +58,7 @@ export async function assertMovable(
 /**
  * The guarded UPDATE of a locked booking (plan A3, step 4). It changes the row only while the
  * status is `from` and, with `needsHold`, the hold has not ended by the clock at this moment.
- * What ends a booking needs no hold; what goes on with it does, swept or not.
+ * Of the moves out of PENDING, only a refusal by an admin needs no hold.
  */
 export async function moveBooking(
   tx: Transaction,

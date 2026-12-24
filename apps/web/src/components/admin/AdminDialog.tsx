@@ -51,7 +51,8 @@ export interface AdminDialogProps {
 /**
  * A dialog of the back office: a sheet at the bottom of a phone, a card in the middle of a larger
  * screen. A press beside it does not close it, so nothing typed is lost by accident. When it closes
- * the focus goes back to where it was. See useCloseGuard for work that closing would cut short.
+ * the focus goes back to where it was, or to the main content. See useCloseGuard for work that
+ * closing would cut short.
  */
 export function AdminDialog({ isOpen, onClose, children }: AdminDialogProps) {
   const opener = useRef<Element | null>(null);
@@ -98,10 +99,12 @@ export function AdminDialog({ isOpen, onClose, children }: AdminDialogProps) {
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const from = opener.current;
-          const isThere = from instanceof HTMLElement && from.isConnected && from !== document.body;
-          (isThere ? from : document.getElementById(MAIN_CONTENT_ID))?.focus({
-            preventScroll: true,
-          });
+          if (from instanceof HTMLElement && from !== document.body) {
+            from.focus({ preventScroll: true });
+            // Not if it is gone, or hidden as in a menu that has closed.
+            if (document.activeElement === from) return;
+          }
+          document.getElementById(MAIN_CONTENT_ID)?.focus({ preventScroll: true });
         }}
       >
         {isAsking && warning !== null ? (

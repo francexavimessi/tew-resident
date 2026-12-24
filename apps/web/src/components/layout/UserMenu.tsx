@@ -108,7 +108,14 @@ function Menu({ person }: { person: Person }) {
             </li>
           ))}
         </ul>
-        <LogoutButton variant="ghost" className="w-full justify-start px-3" />
+        <LogoutButton
+          variant="ghost"
+          className="w-full justify-start px-3"
+          onAsked={() => {
+            setOpen(false);
+            button.current?.focus();
+          }}
+        />
       </div>
     </div>
   );

@@ -45,7 +45,7 @@ export const ERROR_STATUS = {
   RATE_LIMITED: 429,
   INTERNAL: 500,
   CAPTCHA_UNAVAILABLE: 503,
-  /** Too much work at once (pictures being processed); try again after `retryAfter`. */
+  /** Too much work at once (pictures being sent or processed); try again after `retryAfter`. */
   SERVER_BUSY: 503,
 } as const satisfies Record<string, number>;
 

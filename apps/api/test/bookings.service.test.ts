@@ -415,7 +415,22 @@ describe('what the booker does', () => {
     expect(await openLinks(t.db, booking.id)).toBe(0);
   });
 
-  it.each(['APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'CHECKED_IN'] as const)(
+  it('AC-14: cannot cancel once the hold has ended, swept or not: it expires, without cooldown', async () => {
+    const booking = await createBooking(t.db);
+    const session = emailSession(booking.contactEmail);
+    await endHold(booking.id);
+    expect(await outcomeOf(cancelByBooker(t.db, session, booking.id))).toBe('HOLD_EXPIRED');
+    expect(await bookingRow(t.db, booking.id)).toMatchObject({
+      status: 'PENDING',
+      cancelledBy: null,
+    });
+    await sweep();
+    expect(await outcomeOf(cancelByBooker(t.db, session, booking.id))).toBe('HOLD_EXPIRED');
+    expect((await bookingRow(t.db, booking.id)).status).toBe('EXPIRED');
+    expect(await events(t.db, booking.id)).toEqual(['BOOKING_EXPIRED']);
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'CANCELLED', 'CHECKED_IN'] as const)(
     'cannot cancel one that is %s',
     async (status) => {
       const booking = await createBooking(t.db, { status, rejectReason: 'ก' });
@@ -438,7 +453,9 @@ describe('what the booker does', () => {
         data ?? pdf(),
       );
     const stored = async () =>
-      (await readdir(root, { recursive: true, withFileTypes: true })).filter((e) => e.isFile());
+      (await readdir(root, { recursive: true, withFileTypes: true })).filter(
+        (e) => e.isFile() && !e.parentPath.endsWith('/databases'),
+      );
 
     beforeEach(async () => {
       log.warn.mockClear();

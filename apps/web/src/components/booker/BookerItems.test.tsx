@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '@/lib/api/error';
+import { makePicture } from '@/test/admin-fixtures';
 import {
   BOOKING_ID,
   CONTACT,
@@ -18,14 +19,21 @@ import { fakeTurnstile, TEST_SITE_KEY } from '@/test/fake-turnstile';
 
 import { BookerItems } from './BookerItems';
 
-const mocks = vi.hoisted(() => ({ apiRequest: vi.fn(), goTo: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  apiRequest: vi.fn(),
+  uploadRequest: vi.fn(),
+  goTo: vi.fn(),
+  refresh: vi.fn(),
+}));
 vi.mock('@/lib/api/client', () => ({ apiRequest: mocks.apiRequest }));
+vi.mock('@/lib/api/upload', () => ({ uploadRequest: mocks.uploadRequest }));
 vi.mock('@/lib/navigate', () => ({ goTo: mocks.goTo }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 
 beforeEach(() => {
   fakeTurnstile();
   mocks.apiRequest.mockReset();
+  mocks.uploadRequest.mockReset();
   mocks.refresh.mockReset();
   mocks.goTo.mockReset().mockReturnValue(new Promise(() => undefined));
 });
@@ -167,5 +175,44 @@ describe('BookerItems (/my/bookings)', () => {
     setup([makeBooking()]);
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  describe('with a slip that is chosen but not sent', () => {
+    const comeBack = () => act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    beforeEach(async () => {
+      setup([makeBooking(), makeBooking({ id: VISIT_ID, roomNumber: '302' })]);
+      await userEvent.upload(screen.getAllByLabelText(/สลิป/)[0]!, makePicture('slip.jpg'));
+      await screen.findByText(/slip\.jpg/);
+    });
+
+    it('is not read again: a refresh that fails would take the file', async () => {
+      comeBack();
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'เอาออก' }));
+      comeBack();
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+    });
+
+    it('waits until it is sent, also when the file is taken out meanwhile', async () => {
+      let answer = () => {};
+      mocks.uploadRequest.mockReturnValue(
+        new Promise((resolve) => {
+          answer = () => resolve(makeBooking({ depositSlipUrl: `/api/files/${BOOKING_ID}` }));
+        }),
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'ส่งสลิป' }));
+      comeBack();
+      await userEvent.click(screen.getByRole('button', { name: 'เอาออก' }));
+      comeBack();
+      expect(mocks.refresh).not.toHaveBeenCalled();
+      await act(async () => {
+        answer();
+        await Promise.resolve();
+      });
+      // The new slip is shown, and coming back works as before.
+      await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
+      comeBack();
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    });
   });
 });

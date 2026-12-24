@@ -39,7 +39,8 @@ import { slotUnavailable } from './errors';
  * Changing the schedule never touches a visit. Those it no longer fits are listed with it
  * (`affectedVisits`) and marked in the lists of the back office, until an admin moves or cancels
  * them. They still count: after a change of the grid a visit takes a place in every slot it
- * overlaps, so the dorm never has more people at once than it allows.
+ * overlaps, so the dorm never has more people at once than it allows. A slot that somebody chose
+ * when slots were longer keeps its end until nobody is in it, also for those who join.
  */
 
 export interface ScheduleNow {
@@ -102,7 +103,25 @@ const readUpcoming = (db: Queryable) =>
 const overlap = (a: VisitSlotTimes, b: VisitSlotTimes) =>
   a.startsAt < b.endsAt && b.startsAt < a.endsAt;
 
-/** The slots on offer with the places left, for people to choose from: nothing is promised. */
+/**
+ * How long somebody who takes this slot now is there: a row that was made for longer slots keeps
+ * its end as long as somebody is in it (place.ts).
+ */
+const withReach = (slot: VisitSlotTimes, upcoming: readonly VisitSlotTimes[]): VisitSlotTimes => ({
+  startsAt: slot.startsAt,
+  endsAt: upcoming.reduce(
+    (end, visit) =>
+      visit.startsAt.getTime() === slot.startsAt.getTime() && visit.endsAt > end
+        ? visit.endsAt
+        : end,
+    slot.endsAt,
+  ),
+});
+
+/**
+ * The slots on offer with the places left, for people to choose from: nothing is promised. The end
+ * is that of a visit made now, which can be later than the length of the slots says (`withReach`).
+ */
 export async function listSlots(
   db: Queryable,
   days: { from?: string; to?: string } = {},
@@ -114,14 +133,15 @@ export async function listSlots(
     () => readSchedule(db),
     () => readUpcoming(db),
   );
-  return slotsOf(schedule, now, days).map((slot) => ({
-    startsAt: slot.startsAt.toISOString(),
-    endsAt: slot.endsAt.toISOString(),
-    remaining: Math.max(
-      0,
-      schedule.capacityPerSlot - upcoming.filter((visit) => overlap(visit, slot)).length,
-    ),
-  }));
+  return slotsOf(schedule, now, days).map((slot) => {
+    const stay = withReach(slot, upcoming);
+    const present = upcoming.filter((visit) => overlap(visit, stay)).length;
+    return {
+      startsAt: stay.startsAt.toISOString(),
+      endsAt: stay.endsAt.toISOString(),
+      remaining: Math.max(0, schedule.capacityPerSlot - present),
+    };
+  });
 }
 
 /** Free slots to have instead of `startsAt`: the next ones, or the nearest before if few follow. */

@@ -4,6 +4,7 @@ import {
   VERIFICATION_MAX_ATTEMPTS,
   VERIFICATION_RESEND_SECONDS,
   VERIFICATION_RESENDS_PER_DAY,
+  VERIFICATION_WRONG_CODES_PER_DAY,
 } from '@tew-resident/shared/booking-rules';
 import { maskEmail } from '@tew-resident/shared/email';
 import type {
@@ -17,7 +18,7 @@ import type { Logger } from 'pino';
 import type { Database, Transaction } from '../../db/client';
 import { emailVerifications, outboxEvents } from '../../db/schema';
 import { DomainError, orNotFound } from '../../http/errors';
-import { createRateKeys, takeRateLimits } from '../../security/rate-limit';
+import { createRateKeys, releaseRateEvents, takeRateLimits } from '../../security/rate-limit';
 import {
   createToken,
   hashToken,
@@ -46,6 +47,9 @@ import { requestLimits, type Requester } from './limits';
  * decoy: a row that takes the same steps, queries and limits, but gets no email and has no right
  * code. When the owner of a real lookup confirms it, the row turns into a decoy, so whoever typed
  * the address sees no difference afterwards either.
+ *
+ * Wrong codes count per email over all requests, for a decoy too, so new requests are no way to go
+ * on guessing. After too many of them only links work.
  */
 export interface VerificationService {
   /** Check the captcha first. Throws RATE_LIMITED. */
@@ -116,6 +120,11 @@ const codeLocked = () =>
   new DomainError('CODE_LOCKED', `ใส่รหัสผิดครบ ${VERIFICATION_MAX_ATTEMPTS} ครั้ง กรุณาขอรหัสใหม่`);
 const codeInvalid = (left: number) =>
   new DomainError('CODE_INVALID', `รหัสไม่ถูกต้อง ใส่ได้อีก ${left} ครั้ง`);
+const onlyTheLink = () =>
+  new DomainError(
+    'CODE_LOCKED',
+    'อีเมลนี้ใส่รหัสผิดหลายครั้งเกินไป กรุณากดลิงก์ในอีเมลฉบับล่าสุดของคำขอนี้แทนการใส่รหัส หรือลองใหม่ภายหลัง',
+  );
 const linkUnknown = () =>
   new DomainError('NOT_FOUND', 'ลิงก์ไม่ถูกต้อง หรือมีอีเมลฉบับใหม่กว่า กรุณาใช้ลิงก์ในอีเมลฉบับล่าสุด');
 const linkExpired = () => new DomainError('LINK_EXPIRED', 'ลิงก์หมดอายุหรือถูกใช้แล้ว กรุณาเริ่มทำรายการใหม่');
@@ -267,6 +276,24 @@ export function createVerificationService({
     return { result, session };
   }
 
+  /**
+   * Counts one more wrong code of this email (`releaseRateEvents` if it was right), or returns null
+   * when there were too many. Guesses with other requests of the same email wait until `tx` ends.
+   */
+  const countWrongCode = (tx: Transaction, email: string): Promise<string[] | null> =>
+    takeRateLimits(tx, [
+      {
+        // The kind only names the window: with this key it is not counted with emails.
+        kind: 'CODE_SENT',
+        key: hmacHex(hmacKey, 'rate:wrong-code', email),
+        max: VERIFICATION_WRONG_CODES_PER_DAY,
+        windowMinutes: DAY,
+      },
+    ]).catch((error: unknown) => {
+      if (error instanceof DomainError && error.code === 'RATE_LIMITED') return null;
+      throw error;
+    });
+
   /** The one matching row, locked: everything that uses or replaces a code takes turns. */
   async function lockRow(tx: Transaction, where: SQL) {
     const [found] = await tx
@@ -366,10 +393,14 @@ export function createVerificationService({
           await lockRow(tx, eq(emailVerifications.id, id)),
         );
         if (row.consumedAt) return codeExpired();
-        if (row.failedAttempts >= VERIFICATION_MAX_ATTEMPTS) return codeLocked();
-        if (codeIsOver) return codeExpired();
-        if (safeEqual(hashVerificationCode(hmacKey, id, code), row.codeHmac ?? '')) {
-          return complete(tx, row, now);
+        const counted = await countWrongCode(tx, row.email);
+        if (counted === null) return onlyTheLink();
+        const isLocked = row.failedAttempts >= VERIFICATION_MAX_ATTEMPTS;
+        const isRight = safeEqual(hashVerificationCode(hmacKey, id, code), row.codeHmac ?? '');
+        if (isLocked || codeIsOver || isRight) {
+          await releaseRateEvents(tx, counted);
+          if (isLocked) return codeLocked();
+          return codeIsOver ? codeExpired() : complete(tx, row, now);
         }
         const failedAttempts = row.failedAttempts + 1;
         await tx

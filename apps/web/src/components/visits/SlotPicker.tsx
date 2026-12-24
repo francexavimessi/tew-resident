@@ -21,8 +21,9 @@ export interface SlotPickerProps {
 /** The time of a viewing. The start of the slot goes to the API as `slotStartsAt` (AC-54). */
 export function SlotPicker({ day, slots, value, onChange, error }: SlotPickerProps) {
   const id = useId();
-  const [first] = slots;
-  const minutes = first ? (Date.parse(first.endsAt) - Date.parse(first.startsAt)) / 60_000 : null;
+  // The shortest: one that was taken before the slots were made shorter keeps its later end.
+  const lengths = slots.map((slot) => Date.parse(slot.endsAt) - Date.parse(slot.startsAt));
+  const minutes = lengths.length > 0 ? Math.min(...lengths) / 60_000 : null;
   return (
     <div>
       <p id={id} className="text-sm font-semibold text-ink">

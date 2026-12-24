@@ -26,6 +26,13 @@ describe('SlotPicker', () => {
     return onChange;
   };
 
+  it('tells the length of the slots, not that of one that was taken when they were longer', () => {
+    const [first, ...others] = days[0]!.slots;
+    const later = new Date(Date.parse(first!.endsAt) + 30 * 60_000).toISOString();
+    setup({ slots: [{ ...first!, endsAt: later }, ...others] });
+    expect(screen.getByText('รอบละ 30 นาที')).toBeVisible();
+  });
+
   it('says how many places are left', async () => {
     const onChange = setup();
     expect(screen.getByRole('radiogroup', { name: /24 ธ\.ค\./ })).toBeVisible();

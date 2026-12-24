@@ -12,7 +12,6 @@ import type { AdminVisitSchedule } from '@tew-resident/shared/schemas/visits';
 import { useSearchParams } from 'next/navigation';
 import { type MouseEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
-import { useRefreshOnReturn } from '@/lib/use-refresh-on-return';
 import { cn } from '@/lib/utils';
 
 import { AmenitiesEditor } from './AmenitiesEditor';
@@ -167,7 +166,6 @@ export function SettingsTabs(props: SettingsTabsProps) {
     shown.current = current.id;
     heading.current?.focus();
   }, [current.id]);
-  useRefreshOnReturn();
 
   function open(event: MouseEvent, href: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

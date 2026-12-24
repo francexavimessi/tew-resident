@@ -246,6 +246,35 @@ describe('VisitScheduleForm (AC-54)', () => {
     expect(screen.getByLabelText(/^ความยาวแต่ละรอบ/)).toHaveValue('30');
   });
 
+  it('saves what is typed now over that of another admin, not what was sent before', async () => {
+    open();
+    onServer = makeSchedule({
+      slotMinutes: 30,
+      hours: [{ weekday: 1, startTime: '08:00', endTime: '09:00' }],
+    });
+    setTime('พุธ ช่วงที่ 1 ถึง', '13:00');
+    await save();
+    await press('เพิ่มวันหยุด');
+    // Not filled in yet: nothing is sent, and the question stays.
+    await press('บันทึกของฉันแทน');
+    expect(sent()).toEqual([]);
+    expect(time('วันหยุดที่ 1')).toHaveFocus();
+    fireEvent.change(time('วันหยุดที่ 1'), { target: { value: '2026-12-31' } });
+    setTime('พุธ ช่วงที่ 1 ถึง', '14:00');
+    await press('บันทึกของฉันแทน');
+    expect(sent()).toEqual([
+      {
+        hours: makeSchedule().hours.map((range) =>
+          range.weekday === 3 ? { ...range, endTime: '14:00' } : range,
+        ),
+        closures: [{ date: '2026-12-31', note: null }],
+      },
+    ]);
+    expect(time('วันหยุดที่ 1')).toHaveValue('2026-12-31');
+    expect(screen.getByLabelText(/^ความยาวแต่ละรอบ/)).toHaveValue('30');
+    expect(screen.queryByText('มีการแก้ไขที่ยังไม่ได้บันทึก')).toBeNull();
+  });
+
   it('keeps what was typed when it cannot be saved', async () => {
     open();
     api.request.mockRejectedValue(new ApiError(0, 'NETWORK', 'เชื่อมต่อไม่ได้'));

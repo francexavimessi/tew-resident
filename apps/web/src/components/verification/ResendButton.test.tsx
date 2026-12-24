@@ -29,6 +29,16 @@ describe('ResendButton', () => {
     expect(onResend).toHaveBeenCalledTimes(1);
   });
 
+  it('counts a new wait from now, not from when it last looked at the clock', () => {
+    const page = (availableAt: number) => (
+      <ResendButton availableAt={availableAt} onResend={vi.fn()} isBusy={false} />
+    );
+    const { rerender } = render(page(NOW));
+    vi.setSystemTime(NOW + 20_000);
+    rerender(page(NOW + 20_000 + 45_000));
+    expect(button()).toHaveAccessibleDescription('ขอใหม่ได้ในอีก 45 วินาที');
+  });
+
   it('counts the time the phone slept', () => {
     render(<ResendButton availableAt={NOW + 60_000} onResend={vi.fn()} isBusy={false} />);
     vi.setSystemTime(NOW + 90_000);

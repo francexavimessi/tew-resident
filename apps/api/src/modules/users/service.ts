@@ -5,11 +5,11 @@ import type {
   UsersPage,
   UsersQuery,
 } from '@tew-resident/shared/schemas/users';
-import { and, asc, eq, ilike, isNotNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNotNull, or, type SQL, sql } from 'drizzle-orm';
 
 import type { Database, Queryable, Transaction } from '../../db/client';
 import { isPgError, PG_ERROR } from '../../db/errors';
-import { lockActingAdmin } from '../../db/lock-order';
+import { lockActorAndAccount } from '../../db/lock-order';
 import { rooms, tenancies, users } from '../../db/schema';
 import { DomainError, orNotFound } from '../../http/errors';
 import { createRateKeys } from '../../security/rate-limit';
@@ -23,7 +23,7 @@ import { revokeUserSessions, type SessionUser } from '../auth/session';
  * Accounts, as an admin manages them (AC-33). Residents get theirs at check-in (T21).
  *
  *  - A new email, a closed account and a reset password end the person's sessions and emailed links
- *    in the same transaction, which locks the account first, as every login does (before it only
+ *    in the same transaction, which locks the account first, as every login does (with it only
  *    admins, see db/lock-order.ts).
  *  - Admins cannot close or reset their own account. With a new email for themselves they stay
  *    signed in here and are signed out elsewhere.
@@ -93,15 +93,18 @@ async function lockUser(tx: Transaction, id: string) {
   return orNotFound(user);
 }
 
-/** Every active admin, always in the same order, so two admins closing each other take turns. */
-async function lockActiveAdmins(tx: Transaction): Promise<string[]> {
+/**
+ * Every active admin, always in the same order, so two admins closing each other take turns. Those
+ * of `ids` who are admins are locked with them even if they are closed, or they would come too late.
+ */
+async function lockActiveAdmins(tx: Transaction, ids: string[]): Promise<string[]> {
   const admins = await tx
-    .select({ id: users.id })
+    .select({ id: users.id, isActive: users.isActive })
     .from(users)
-    .where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))
+    .where(and(eq(users.role, 'ADMIN'), or(eq(users.isActive, true), inArray(users.id, ids))))
     .orderBy(asc(users.id))
     .for('update');
-  return admins.map(({ id }) => id);
+  return admins.filter(({ isActive }) => isActive).map(({ id }) => id);
 }
 
 function assertNotOwn(admin: SessionUser, userId: string, message: string): void {
@@ -159,8 +162,8 @@ export function createUsersService({
       if (isClosing) assertNotOwn(admin, userId, 'ปิดบัญชีของตัวเองไม่ได้ กรุณาให้ผู้ดูแลคนอื่นปิดให้');
       try {
         return await db.transaction(async (tx) => {
-          const activeAdmins = isClosing ? await lockActiveAdmins(tx) : [];
-          if (!isClosing) await lockActingAdmin(tx, admin.id);
+          const activeAdmins = isClosing ? await lockActiveAdmins(tx, [admin.id, userId]) : [];
+          if (!isClosing) await lockActorAndAccount(tx, admin.id, userId);
           const user = await lockUser(tx, userId);
           const { email, fullName, phone, isActive } = changes;
           const changed = {
@@ -218,7 +221,7 @@ export function createUsersService({
       const temporaryPassword = createTemporaryPassword();
       const passwordHash = await hashPassword(temporaryPassword); // slow, so not inside the transaction
       await db.transaction(async (tx) => {
-        await lockActingAdmin(tx, admin.id);
+        await lockActorAndAccount(tx, admin.id, userId);
         const user = await lockUser(tx, userId);
         if (!user.isActive) {
           throw new DomainError('INVALID_TRANSITION', 'บัญชีนี้ปิดอยู่ กรุณาเปิดบัญชีก่อนรีเซ็ตรหัสผ่าน');

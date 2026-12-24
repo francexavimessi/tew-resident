@@ -15,6 +15,7 @@ import {
   storeUpload,
   variantKey,
 } from '../../storage/uploads';
+import { markFolder } from './database-mark';
 import { canOpenPrivateFile, type FileActor, isSlipOf, refusedFile } from './access';
 
 export type FileRow = typeof files.$inferSelect;
@@ -129,6 +130,8 @@ export function createFilesService({ db, storage, log = noLog }: FilesServiceDep
 
   return {
     async upload({ kind, data, ownerUserId = null }, queryable = db) {
+      // Before anything is stored, so no other database takes it for a leftover.
+      await markFolder(queryable, storage);
       const stored = await storeUpload(storage, { kind, data });
       try {
         const [row] = await queryable

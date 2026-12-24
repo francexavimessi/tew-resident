@@ -9,7 +9,8 @@ import { UPLOAD_MESSAGES } from '../../storage/uploads';
  * Multipart uploads (plan A4: `multipart/form-data`, field `file`, at most 5,242,880 bytes, one
  * file per request; Caddy also caps the body at 6 MB). buildApp registers @fastify/multipart with
  * these options; routes that take an upload call `readUpload(request)` and pass the bytes to the
- * files service. The client's file name and declared type are read by nobody and never logged.
+ * files service. Routes that are not for admins do so inside `UploadSlots`. The client's file name
+ * and declared type are read by nobody and never logged.
  */
 
 export const UPLOAD_FIELD = 'file';
@@ -47,7 +48,10 @@ function validation(message: string = GENERIC_MESSAGES.VALIDATION): DomainError 
   });
 }
 
-/** @fastify/multipart errors (by their code) as DomainErrors with Thai messages. */
+/**
+ * @fastify/multipart errors (by their code) as DomainErrors with Thai messages. The last two mean
+ * that the client went away or took too long: nobody reads the answer, and it is no fault to log.
+ */
 function toDomainError(error: unknown): unknown {
   if (error instanceof DomainError || typeof error !== 'object' || error === null) return error;
   const code = (error as { code?: unknown }).code;
@@ -62,6 +66,8 @@ function toDomainError(error: unknown): unknown {
     case 'FST_FIELDS_LIMIT':
     case 'FST_PARTS_LIMIT':
     case 'FST_PROTO_VIOLATION':
+    case 'FST_MP_PREMATURE_CLOSE':
+    case 'ECONNRESET':
       return new DomainError('VALIDATION', GENERIC_MESSAGES.VALIDATION, { cause: error });
     case 'FST_INVALID_MULTIPART_CONTENT_TYPE':
       return new DomainError('UNSUPPORTED_FILE_TYPE', GENERIC_MESSAGES.UNSUPPORTED_FILE_TYPE);

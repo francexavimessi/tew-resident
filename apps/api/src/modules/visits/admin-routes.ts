@@ -24,6 +24,8 @@ import { cancelVisit, confirmVisit, markOutcome, rescheduleVisit } from './servi
 
 const ADMIN = { access: 'ADMIN' } as const;
 const detail = { 200: dataEnvelope(adminVisitDetailSchema) };
+/** 400 closed days with a note of 100 characters are about 255 KB when those are escaped. */
+const SCHEDULE_BODY_LIMIT = 320 * 1024;
 const schedule = { 200: dataEnvelope(adminVisitScheduleSchema) };
 
 /**
@@ -57,7 +59,11 @@ export const adminVisitRoutes: FastifyPluginCallback<{ db: Database }> = (
 
   app.put(
     '/api/admin/settings/visit-schedule',
-    { config: ADMIN, schema: { body: visitScheduleChangesSchema, response: schedule } },
+    {
+      config: ADMIN,
+      bodyLimit: SCHEDULE_BODY_LIMIT,
+      schema: { body: visitScheduleChangesSchema, response: schedule },
+    },
     async ({ user, body }) => {
       await changeSchedule(db, user.id, body);
       return { data: await readAdminSchedule(db) };

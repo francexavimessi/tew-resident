@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { apiRequest } from '@/lib/api/client';
+import { useRefreshOnReturn } from '@/lib/use-refresh-on-return';
 
 import { LeaveGuard } from './LeaveGuard';
 import { NO_NOTICE, type Notice, ResultBar } from './ResultBar';
@@ -72,6 +73,8 @@ export function SettingsProvider({ settings: fromPage, children }: SettingsProvi
   }
   const [notice, say] = useState<Notice>(NO_NOTICE);
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+
+  useRefreshOnReturn(unsaved.size === 0);
 
   const report = useCallback((id: string, isUnsaved: boolean) => {
     setUnsaved((before) => {

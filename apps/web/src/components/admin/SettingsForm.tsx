@@ -18,7 +18,7 @@ import { apiRequest } from '@/lib/api/client';
 import { changedFields } from './changed-fields';
 import { ConfirmDialog } from './ConfirmDialog';
 import { NO_NOTICE } from './ResultBar';
-import { saveSection } from './save-section';
+import { type Conflict, overConflict, saveSection, type Wanted, withNamed } from './save-section';
 import { readSettings, useSettings, useUnsaved } from './settings-state';
 
 type Name = keyof SettingsChanges;
@@ -99,14 +99,14 @@ export function SettingsForm<Schema extends z.ZodType<Values>>({
   if (!isDirty && saved !== settings) setSaved(settings);
   useUnsaved(name, isDirty);
 
-  const [asked, setAsked] = useState<Values | null>(null);
-  const [conflict, setConflict] = useState<{ now: Settings; names: string[]; mine: Values } | null>(
-    null,
-  );
+  const [asked, setAsked] = useState<Wanted<Values, Settings> | null>(null);
+  const [conflict, setConflict] = useState<Conflict<Settings> | null>(null);
+  /** Set while the form is submitted to replace what another admin has saved. */
+  const replaced = useRef<typeof conflict>(null);
   /** The fields as they were sent. One that is another by the time of the answer is typed on. */
   const sent = useRef<ReadonlyMap<string, string | boolean> | null>(null);
 
-  async function save(values: Values, base: Settings) {
+  async function save({ values, base, named }: Wanted<Values, Settings>) {
     setConflict(null);
     say(NO_NOTICE);
     const typed = form.props.ref.current && valuesIn(form.props.ref.current);
@@ -117,7 +117,7 @@ export function SettingsForm<Schema extends z.ZodType<Values>>({
       write: (body) => apiRequest('PUT', '/api/admin/settings', { body, schema: settingsSchema }),
     });
     if (result.kind === 'conflict') {
-      setConflict({ now: result.now, names: result.names, mine: changedFields(values, base) });
+      setConflict(withNamed(result, named));
       return;
     }
     if (result.kind === 'unchanged') {
@@ -132,10 +132,13 @@ export function SettingsForm<Schema extends z.ZodType<Values>>({
 
   const form = useApiForm({
     schema,
-    send: async (values) => {
-      const changes = changedFields(values, saved);
-      if (question && Object.keys(changes).length > 0) setAsked(values);
-      else await save(values, saved);
+    send: async (typed) => {
+      const wanted: Wanted<Values, Settings> = replaced.current
+        ? overConflict<Values, Settings>(typed, saved, replaced.current)
+        : { values: typed, base: saved };
+      const changes = changedFields(wanted.values, wanted.base);
+      if (question && Object.keys(changes).length > 0) setAsked(wanted);
+      else await save(wanted);
     },
   });
   const { ref } = form.props;
@@ -173,12 +176,13 @@ export function SettingsForm<Schema extends z.ZodType<Values>>({
         {children({ errors: form.errors, saved })}
         <FormError error={form.error} />
         {conflict ? (
-          <Conflict
+          <SettingsConflict
             {...conflict}
             texts={texts}
             onMine={() => {
-              const { now, mine } = conflict;
-              void form.run(() => save(mine, now));
+              replaced.current = conflict;
+              ref.current?.requestSubmit();
+              replaced.current = null;
             }}
             onTheirs={() => {
               discard();
@@ -205,17 +209,17 @@ export function SettingsForm<Schema extends z.ZodType<Values>>({
         closeLabel="กลับไปแก้"
         onClose={() => setAsked(null)}
         onConfirm={async () => {
-          if (asked) await save(asked, saved);
+          if (asked) await save(asked);
           setAsked(null);
         }}
       >
-        {asked ? question?.(changedFields(asked, saved), saved) : null}
+        {asked ? question?.(changedFields(asked.values, asked.base), asked.base) : null}
       </ConfirmDialog>
     </>
   );
 }
 
-function Conflict({
+function SettingsConflict({
   now,
   names,
   texts,

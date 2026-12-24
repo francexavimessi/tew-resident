@@ -164,6 +164,87 @@ describe('AC-46: a request and its code', () => {
   });
 });
 
+describe('wrong codes of one email, over all its requests', () => {
+  const WRONG_CODES_PER_DAY = 20;
+  /** Uses up the tries of new requests until this many codes of the email were wrong. */
+  async function guess(v: ReturnType<typeof createTestVerification>, email: string, times: number) {
+    for (let n = 0; n < times; n += 5) {
+      const { verificationId: id } = await v.request(email);
+      for (let i = 0; i < Math.min(5, times - n); i += 1) {
+        await errorOf(v.service.confirmCode(id, '123456')); // before the email: never right
+      }
+    }
+    await v.notifications.runOnce(); // so that the next email is the last one
+  }
+  const manyRequests = () => t.db.update(settings).set({ bookingRequestsPerDay: 20 });
+
+  it('after 20 in 24 hours codes are refused, the right one too, and the link still works', async () => {
+    await manyRequests();
+    const v = createTestVerification(t.db, { BOOKING: created() });
+    await guess(v, BOOKER_EMAIL, WRONG_CODES_PER_DAY);
+    const { id, code, token } = await v.requestAndRead();
+    const refusal = await errorOf(v.service.confirmCode(id, code));
+    expect(refusal.code).toBe('CODE_LOCKED');
+    // Not just the latest email: that can be of a request by somebody else.
+    expect(refusal.message).toContain('ลิงก์ในอีเมลฉบับล่าสุดของคำขอนี้');
+    expect((await verificationRow(t.db, id)).failedAttempts).toBe(0);
+
+    const other = await v.requestAndRead('other@example.test');
+    expect((await v.service.confirmCode(other.id, other.code)).result.outcome).toBe(
+      'BOOKING_CREATED',
+    );
+    expect((await v.service.confirmLink(token)).result.outcome).toBe('BOOKING_CREATED');
+  });
+
+  it('a right code does not count, and wrong ones are forgotten after 24 hours', async () => {
+    await manyRequests();
+    const v = createTestVerification(t.db, { BOOKING: created() });
+    await guess(v, BOOKER_EMAIL, WRONG_CODES_PER_DAY - 1);
+    for (let n = 0; n < 2; n += 1) {
+      const { id, code } = await v.requestAndRead();
+      expect((await v.service.confirmCode(id, code)).result.outcome).toBe('BOOKING_CREATED');
+    }
+    await guess(v, BOOKER_EMAIL, 1);
+    const { id, code } = await v.requestAndRead();
+    expect(await codeOf(v.service.confirmCode(id, code))).toBe('CODE_LOCKED');
+    await t.db.update(rateEvents).set({ createdAt: sql`now() - interval '25 hours'` });
+    expect((await v.service.confirmCode(id, code)).result.outcome).toBe('BOOKING_CREATED');
+  });
+
+  it('parallel guesses with several requests cannot slip past the limit together', async () => {
+    await manyRequests();
+    const v = createTestVerification(t.db, { BOOKING: created() });
+    await guess(v, BOOKER_EMAIL, WRONG_CODES_PER_DAY - 2);
+    const ids = [];
+    for (let n = 0; n < 4; n += 1) ids.push((await v.request()).verificationId);
+    const codes = await Promise.all(ids.map((id) => codeOf(v.service.confirmCode(id, '123456'))));
+    expect(codes.sort()).toEqual(['CODE_INVALID', 'CODE_INVALID', 'CODE_LOCKED', 'CODE_LOCKED']);
+  });
+
+  it('R16: a decoy gets the same answers as an email with bookings', async () => {
+    await createBooking(t.db, { contactEmail: 'known@example.test' });
+    const v = createTestVerification(t.db);
+    const story = async (email: string) => {
+      const answers: string[] = [];
+      for (let n = 0; n < 5; n += 1) {
+        const { verificationId: id } = await v.service.createRequest({
+          purpose: 'LOOKUP',
+          email,
+          ip: newIp(),
+        });
+        for (let i = 0; i < 5; i += 1) {
+          const { code, message } = await errorOf(v.service.confirmCode(id, '123456'));
+          answers.push(`${code} ${message}`);
+        }
+      }
+      return answers;
+    };
+    const known = await story('known@example.test');
+    expect(await story('nobody@example.test')).toEqual(known);
+    expect(known[20]).toMatch(/^CODE_LOCKED .*ลิงก์/);
+  });
+});
+
 describe('AC-46: the link', () => {
   it('works once, also after the code is locked, and ends the code', async () => {
     const handler = created();

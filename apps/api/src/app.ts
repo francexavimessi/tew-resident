@@ -19,7 +19,7 @@ import type { Database } from './db/client';
 import { authPlugin } from './http/auth-plugin';
 import { bookerPlugin } from './http/booker-plugin';
 import { errorHandler, notFoundHandler } from './http/error-handler';
-import { createRouteGuards } from './http/guards';
+import { BODY_LIMIT, createRouteGuards } from './http/guards';
 import { originCheck } from './http/origin-check';
 import { createLogger } from './log';
 import type { Mailer } from './mail/mailer';
@@ -34,6 +34,12 @@ import { blocklistRoutes } from './modules/contacts/routes';
 import { dashboardRoutes } from './modules/dashboard/routes';
 import { MULTIPART_OPTIONS } from './modules/files/multipart';
 import { resolveSessions } from './modules/files/access';
+import {
+  BOOKER_UPLOADS,
+  createUploadSlots,
+  GUEST_UPLOADS,
+  type UploadLimits,
+} from './modules/files/upload-slots';
 import { filesRoutes } from './modules/files/routes';
 import { createFilesService } from './modules/files/service';
 import { floorsRoutes } from './modules/floors/routes';
@@ -75,6 +81,19 @@ function trustOneProxy(trustedProxies: string[]) {
  */
 const ROUTER_NOT_FOUND_CODES = new Set(['FST_ERR_BAD_URL', 'FST_ERR_MAX_PARAM_LENGTH']);
 
+/**
+ * How long a client may take to send a request, headers and body. The web app gives up an upload
+ * after 180 s (apps/web, lib/api/upload.ts), so whoever waits for an answer is never cut off here.
+ * Node looks for requests that are over it every CHECK_INTERVAL_MS, answers 408 and closes the
+ * connection. The time that the answer takes does not count.
+ *
+ * The headers alone have HEADERS_TIMEOUT_MS. That must not be longer than the whole: Node then
+ * ends nothing.
+ */
+const REQUEST_TIMEOUT_MS = 185_000;
+const HEADERS_TIMEOUT_MS = 60_000;
+const CHECK_INTERVAL_MS = 10_000;
+
 export interface BuildAppOptions {
   /** Where logs go. Defaults to stdout. */
   logDestination?: DestinationStream;
@@ -93,6 +112,13 @@ export interface BuildAppOptions {
    * real one of each.
    */
   verificationHandlers?: VerificationHandlers;
+  /** Shorter times and fewer places, for tests of uploads that stop half way. */
+  uploads?: {
+    requestTimeoutMs?: number;
+    checkIntervalMs?: number;
+    guests?: UploadLimits;
+    bookers?: UploadLimits;
+  };
   /** Test hooks for /api/health: a different ping, time limit or time since the start. */
   health?: Pick<HealthRoutesOptions, 'ping' | 'timeoutMs'> & { uptimeMs?: () => number };
 }
@@ -102,10 +128,18 @@ export interface BuildAppOptions {
  * Routes are validated and serialized with zod schemas.
  */
 export function buildApp(env: Env, options: BuildAppOptions = {}) {
+  const requestTimeout = options.uploads?.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   const app = Fastify({
     loggerInstance: createLogger({ level: env.LOG_LEVEL, destination: options.logDestination }),
     logController: new LogController({ requestIdLogLabel: 'requestId' }),
     trustProxy: trustOneProxy(env.TRUSTED_PROXIES),
+    // Also for paths that do not exist. Routes open to everyone read less: see http/guards.ts.
+    bodyLimit: BODY_LIMIT,
+    requestTimeout,
+    http: {
+      headersTimeout: Math.min(HEADERS_TIMEOUT_MS, requestTimeout),
+      connectionsCheckingInterval: options.uploads?.checkIntervalMs ?? CHECK_INTERVAL_MS,
+    },
     requestIdHeader: false,
     genReqId: (req) => {
       const incoming = req.headers['x-request-id'];
@@ -146,7 +180,8 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
   app.setErrorHandler(errorHandler);
   app.setNotFoundHandler(notFoundHandler);
 
-  // Uploads: one file of at most 5 MiB per request; routes read it with readUpload (T3).
+  // Uploads: one file of at most 5 MiB per request; routes read it with readUpload (T3), and those
+  // that are not for admins only in one of a few places (modules/files/upload-slots.ts).
   void app.register(multipart, MULTIPART_OPTIONS);
 
   const { db, mailer = null } = options;
@@ -199,8 +234,14 @@ export function buildApp(env: Env, options: BuildAppOptions = {}) {
       hmacKey: env.AUTH_HMAC_KEY,
       log: app.log,
     };
-    void app.register(publicBookingRoutes, intake);
-    void app.register(bookerBookingRoutes, intake);
+    void app.register(publicBookingRoutes, {
+      ...intake,
+      uploadSlots: createUploadSlots(options.uploads?.guests ?? GUEST_UPLOADS),
+    });
+    void app.register(bookerBookingRoutes, {
+      ...intake,
+      uploadSlots: createUploadSlots(options.uploads?.bookers ?? BOOKER_UPLOADS),
+    });
     void app.register(adminBookingRoutes, { db });
     void app.register(publicVisitRoutes, intake);
     void app.register(bookerVisitRoutes, intake);

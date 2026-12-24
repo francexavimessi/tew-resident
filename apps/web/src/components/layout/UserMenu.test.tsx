@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LeaveGuard } from '@/components/admin/LeaveGuard';
 import { ApiError } from '@/lib/api/error';
 import { rememberSignIn } from '@/lib/session-hint';
 import { makeMe } from '@/test/account-fixtures';
@@ -134,5 +135,23 @@ describe('UserMenu of a signed-in person', () => {
     expect(apiRequest).toHaveBeenCalledWith('POST', '/api/auth/logout', expect.anything());
     expect(window.localStorage.length).toBe(0);
     expect(goTo).toHaveBeenCalledWith('/login');
+  });
+
+  it('has the focus on its button after the question on logout was answered with staying', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <UserMenu person={makeMe()} />
+        <LeaveGuard isActive />
+      </>,
+    );
+    const button = await menuButton();
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'ออกจากระบบ' }));
+    await user.click(screen.getByRole('button', { name: 'อยู่หน้านี้ต่อ' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+    expect(apiRequest).not.toHaveBeenCalled();
   });
 });

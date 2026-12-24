@@ -11,6 +11,7 @@ import { noStore } from '../../http/no-store';
 import { checkUpload } from '../../storage/uploads';
 import { listItems, readOwnBooking } from '../booker/items';
 import { readUpload, requireFile } from '../files/multipart';
+import type { UploadSlots } from '../files/upload-slots';
 import { getPaymentInfo } from '../settings/payment-info';
 import { bookDirectly, type IntakeDeps } from './intake';
 import { attachDepositSlip, cancelByBooker } from './service';
@@ -29,8 +30,12 @@ const booking = { 200: dataEnvelope(bookerBookingSchema) };
  *                                               the form of a confirmed request
  *   POST /api/booker/bookings/:id/deposit-slip  multipart, only `file` → the booking
  *   POST /api/booker/bookings/:id/cancel        → the booking
+ *
+ * The two with a file are 503 SERVER_BUSY while too many are being sent.
  */
-export const bookerBookingRoutes: FastifyPluginCallback<IntakeDeps> = (instance, deps, done) => {
+export const bookerBookingRoutes: FastifyPluginCallback<
+  IntakeDeps & { uploadSlots: UploadSlots }
+> = (instance, deps, done) => {
   const app = instance.withTypeProvider<ZodTypeProvider>();
   const { db } = deps;
   app.addHook('onSend', noStore);
@@ -56,9 +61,11 @@ export const bookerBookingRoutes: FastifyPluginCallback<IntakeDeps> = (instance,
       },
     },
     async (request, reply) => {
-      const { file, fields } = await readUpload(request);
-      const form = directBookingSchema.parse(fields);
-      const data = await bookDirectly(deps, request.booker, form, file, request.ip);
+      const data = await deps.uploadSlots(request, async () => {
+        const { file, fields } = await readUpload(request);
+        const form = directBookingSchema.parse(fields);
+        return bookDirectly(deps, request.booker, form, file, request.ip);
+      });
       return reply.code(data.outcome === 'BOOKING_CREATED' ? 201 : 200).send({ data });
     },
   );
@@ -68,11 +75,13 @@ export const bookerBookingRoutes: FastifyPluginCallback<IntakeDeps> = (instance,
     { config: BOOKER, schema: { params: idParamsSchema, response: booking } },
     async (request) => {
       const { booker, params } = request;
-      const upload = await readUpload(request);
-      slipFieldsSchema.parse(upload.fields);
-      const data = requireFile(upload);
-      await checkUpload({ kind: 'DEPOSIT_SLIP', data });
-      await attachDepositSlip(deps, booker, params.id, data);
+      await deps.uploadSlots(request, async () => {
+        const upload = await readUpload(request);
+        slipFieldsSchema.parse(upload.fields);
+        const data = requireFile(upload);
+        await checkUpload({ kind: 'DEPOSIT_SLIP', data });
+        await attachDepositSlip(deps, booker, params.id, data);
+      });
       return { data: await readOwnBooking(db, booker, params.id) };
     },
   );

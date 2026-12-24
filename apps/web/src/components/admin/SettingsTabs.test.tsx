@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refresh } from '@/test/fake-navigation';
 import { fakeSettingsApi } from '@/test/settings-api';
 import { makeSchedule } from '@/test/settings-fixtures';
 
@@ -32,6 +33,7 @@ const go = (name: RegExp) => userEvent.click(within(nav()).getByRole('link', { n
 const title = () => screen.getByRole('heading', { level: 2 });
 
 beforeEach(() => {
+  refresh.mockReset();
   fake = fakeSettingsApi();
   api.request.mockReset().mockImplementation(fake.apiRequest);
 });
@@ -69,6 +71,19 @@ describe('SettingsTabs', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /^ชื่อหอพัก/ }), 'x');
     await go(/^บิล/);
     expect(fireEvent(window, new Event('beforeunload', { cancelable: true }))).toBe(false);
+  });
+
+  it('reads the page again on coming back to it, but not while something is unsaved', async () => {
+    open();
+    const comeBack = () => fireEvent(document, new Event('visibilitychange'));
+    const name = screen.getByRole('textbox', { name: /^ชื่อหอพัก/ });
+    await userEvent.type(name, 'x');
+    // A refresh that fails, or finds no session, would replace the page and what was typed.
+    comeBack();
+    expect(refresh).not.toHaveBeenCalled();
+    await userEvent.type(name, '{Backspace}');
+    comeBack();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it('saves one tab without the other', async () => {

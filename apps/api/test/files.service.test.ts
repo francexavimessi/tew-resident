@@ -29,11 +29,15 @@ afterEach(async () => {
 
 async function storedPaths(): Promise<string[]> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
-  return entries
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
-    .map((relative) => relative.split(path.sep).join('/'))
-    .sort();
+  return (
+    entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
+      .map((relative) => relative.split(path.sep).join('/'))
+      // The mark of the database (files/database-mark.ts) is not an upload.
+      .filter((relative) => !relative.startsWith('databases/'))
+      .sort()
+  );
 }
 
 async function fileRow(id: string) {

@@ -159,6 +159,8 @@ describe('SettingsForm', () => {
       await save();
     });
     const conflict = () => screen.getByRole('alert');
+    const mine = () =>
+      userEvent.click(within(conflict()).getByRole('button', { name: 'บันทึกของฉันแทน' }));
 
     it('saves nothing, and shows what is there', () => {
       expect(fake.sent()).toEqual([]);
@@ -168,12 +170,47 @@ describe('SettingsForm', () => {
     });
 
     it('saves mine when told to', async () => {
-      await userEvent.click(within(conflict()).getByRole('button', { name: 'บันทึกของฉันแทน' }));
+      await mine();
       expect(fake.sent()).toEqual([{ dormName: 'ของฉัน' }]);
       // And leaves alone what only the other admin has changed.
       expect(box(/^คำโปรย/)).toHaveValue('ใหม่ด้วย');
       expect(screen.queryByRole('alert')).toBeNull();
       expect(isUnsaved()).toBe(false);
+    });
+
+    it('saves what is typed now, not what was sent before the question', async () => {
+      await userEvent.type(box(/^ชื่อหอพัก/), ' แก้แล้ว');
+      await retype(box(/^เบอร์โทร/), '02-111-1111');
+      await mine();
+      expect(fake.sent()).toEqual([{ dormName: 'ของฉัน แก้แล้ว', contactPhone: '021111111' }]);
+      expect(box(/^ชื่อหอพัก/)).toHaveValue('ของฉัน แก้แล้ว');
+      expect(box(/^คำโปรย/)).toHaveValue('ใหม่ด้วย');
+      expect(isUnsaved()).toBe(false);
+    });
+
+    it('checks what is typed now, and keeps the question until it can be saved', async () => {
+      await userEvent.clear(box(/^ชื่อหอพัก/));
+      await mine();
+      expect(fake.sent()).toEqual([]);
+      expect(box(/^ชื่อหอพัก/)).toHaveAccessibleDescription(/กรุณากรอก/);
+      await userEvent.type(box(/^ชื่อหอพัก/), 'ถูกแล้ว');
+      await mine();
+      expect(fake.sent()).toEqual([{ dormName: 'ถูกแล้ว' }]);
+    });
+
+    it('saves the old value over theirs when that is what the field says now', async () => {
+      await retype(box(/^ชื่อหอพัก/), 'หอพักตัวอย่างฟ้าใส');
+      await mine();
+      expect(fake.sent()).toEqual([{ dormName: 'หอพักตัวอย่างฟ้าใส' }]);
+    });
+
+    it('asks again before it overwrites a field that the question did not name', async () => {
+      await retype(box(/^คำโปรย/), 'คำโปรยของฉัน');
+      await mine();
+      expect(fake.sent()).toEqual([]);
+      expect(conflict()).toHaveTextContent('คำโปรย: ใหม่ด้วย');
+      await mine();
+      expect(fake.sent()).toEqual([{ dormName: 'ของฉัน', tagline: 'คำโปรยของฉัน' }]);
     });
 
     it('takes theirs when told to', async () => {

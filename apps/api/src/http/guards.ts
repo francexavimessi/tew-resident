@@ -53,6 +53,18 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * The most bytes of JSON or text that a route reads into memory, unless it says so itself with
+ * `bodyLimit`. More is 413. Uploads have limits of their own (modules/files/multipart.ts).
+ *
+ * PUBLIC and BOOKER routes read what anybody sends, so theirs is small. Their largest valid body is
+ * a request for a viewing: about 6 KB with every Thai character escaped as `\uXXXX` (6 bytes), and
+ * a captcha token of 2 KB in it. The other routes read a body only after their guard. The largest
+ * there are the settings, about 52 KB in the same form; the schedule of viewings has its own limit.
+ */
+const OPEN_BODY_LIMIT = 16 * 1024;
+export const BODY_LIMIT = 128 * 1024;
+
 const FILE_ROUTE = '/api/files/:fileId';
 
 function requireAuth(allowPasswordChangePending: boolean): onRequestAsyncHookHandler {
@@ -149,6 +161,7 @@ export function createRouteGuards() {
     if (guard) route.onRequest = [guard, ...[route.onRequest ?? []].flat()];
 
     const { access } = config;
+    if (access === 'PUBLIC' || access === 'BOOKER') route.bodyLimit ??= OPEN_BODY_LIMIT;
     if (access !== undefined && !route.isGeneratedHeadRoute) {
       routes.push(...methods.map((method) => ({ method, url: route.url, access })));
     }

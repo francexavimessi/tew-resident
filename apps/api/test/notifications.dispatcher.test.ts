@@ -14,11 +14,14 @@ import {
   visits,
 } from '../src/db/schema';
 import { createLogger } from '../src/log';
+import type { SessionUser } from '../src/modules/auth/session';
 import { createDispatcher, MAX_ATTEMPTS } from '../src/modules/notifications/dispatcher';
 import { createOutboxLoop, type OutboxLoop } from '../src/modules/notifications/loop';
 import { recordEvent, type OutboxEventInput } from '../src/modules/notifications/outbox';
+import { createUsersService } from '../src/modules/users/service';
 import { hashToken, hashVerificationCode } from '../src/security/tokens';
 import { useTestDb } from './db';
+import { holdOpen, untilBlockedBy } from './domain';
 import {
   createAdmin,
   createBooking,
@@ -529,6 +532,45 @@ describe('password emails', () => {
     const lifetime = ((row?.expiresAt.getTime() ?? 0) - (row?.createdAt.getTime() ?? 0)) / 60_000;
     expect(lifetime).toBe(minutes);
     expect(logs() + (await outboxText())).not.toContain(token);
+  });
+
+  it('goes to the new address when the email changes at this moment', async () => {
+    const user = await createUser(t.db);
+    const admin = await createAdmin(t.db);
+    await record({ type: 'PASSWORD_RESET_REQUESTED', entity: 'user', entityId: user.id });
+    const { mail, runOnce } = createTestNotifications(t.db);
+    const changing = await holdOpen(t.db, (tx) =>
+      createUsersService({ db: tx, hmacKey: TEST_HMAC_KEY }).update(
+        { id: admin.id } as SessionUser,
+        user.id,
+        { email: 'moved@example.test' },
+      ),
+    );
+    const sending = runOnce();
+    await untilBlockedBy(t.pool, changing.tx);
+    await changing.commit();
+    await sending;
+    expect(mail.to(user.email)).toEqual([]);
+    const tokenHash = hashToken(tokenIn(mail.to('moved@example.test')[0]));
+    expect(await t.db.select().from(passwordTokens)).toMatchObject([{ tokenHash, usedAt: null }]);
+  });
+
+  it('the link of an email that is on its way ends when the address changes', async () => {
+    const user = await createUser(t.db);
+    const admin = await createAdmin(t.db);
+    await record({ type: 'PASSWORD_RESET_REQUESTED', entity: 'user', entityId: user.id });
+    const { mail, runOnce } = createTestNotifications(t.db);
+    // Nothing is locked while the email is being sent.
+    mail.onSend(async () => {
+      await createUsersService({ db: t.db, hmacKey: TEST_HMAC_KEY }).update(
+        { id: admin.id } as SessionUser,
+        user.id,
+        { email: 'moved@example.test' },
+      );
+    });
+    await runOnce();
+    expect(mail.to(user.email)).toHaveLength(1);
+    expect(await t.db.select().from(passwordTokens)).toMatchObject([{ usedAt: expect.any(Date) }]);
   });
 
   it('sends nothing to a closed account', async () => {

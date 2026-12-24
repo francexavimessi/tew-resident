@@ -10,6 +10,8 @@ export const VERIFICATION_CODE_MINUTES = 15;
 export const VERIFICATION_LINK_HOURS = 24;
 /** Wrong codes until a new one must be requested. */
 export const VERIFICATION_MAX_ATTEMPTS = 5;
+/** Wrong codes of one email in 24 hours, over all its requests, until only links work for it. */
+export const VERIFICATION_WRONG_CODES_PER_DAY = 20;
 export const VERIFICATION_RESEND_SECONDS = 60;
 /** New codes per email address in 24 hours, not counting the first one of a request. */
 export const VERIFICATION_RESENDS_PER_DAY = 5;

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MAIN_CONTENT_ID } from '@/components/layout/SkipLink';
+
 import { AdminDialog, AdminDialogTitle, useCloseGuard, useKeepEscape } from './AdminDialog';
 
 const onClose = vi.fn();
@@ -82,4 +84,38 @@ it('leaves Escape to what uses it, such as a photo being moved', async () => {
   await userEvent.tab();
   await userEvent.keyboard('{Escape}');
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['the opener', false],
+  ['the main content when the opener takes no focus any more', true],
+])('gives the focus back to %s', async (_, isGone) => {
+  function Page() {
+    const [isOpen, setOpen] = useState(false);
+    const [wasOpen, setWasOpen] = useState(false);
+    const open = () => {
+      setOpen(true);
+      setWasOpen(true);
+    };
+    return (
+      <main id={MAIN_CONTENT_ID} tabIndex={-1}>
+        <button type="button" disabled={wasOpen && isGone} onClick={open}>
+          เปิด
+        </button>
+        <AdminDialog isOpen={isOpen} onClose={() => setOpen(false)}>
+          <AdminDialogTitle>รูป</AdminDialogTitle>
+          <button type="button" onClick={() => setOpen(false)}>
+            เสร็จ
+          </button>
+        </AdminDialog>
+      </main>
+    );
+  }
+  // Disabled stands for hidden, as in a menu that has closed: jsdom gives that the focus.
+  render(<Page />);
+  const opener = screen.getByRole('button', { name: 'เปิด' });
+  await userEvent.click(opener);
+  await userEvent.click(screen.getByRole('button', { name: 'เสร็จ' }));
+  if (!isGone) expect(opener).toHaveFocus();
+  else expect(document.getElementById(MAIN_CONTENT_ID)).toHaveFocus();
 });

@@ -384,30 +384,33 @@ describe('the end of a hold', () => {
     expect((await bookingRow(t.db, booking.id)).status).toBe('APPROVED');
   });
 
-  it.each([
-    ['reject', (id: string) => reject(db, adminId, id, 'ก'), 'INVALID_TRANSITION'],
-    [
-      'cancel by the booker',
-      (id: string, email: string) => cancelByBooker(db, emailSession(email), id),
-      'INVALID_TRANSITION',
-    ],
-  ] as const)('%s during a sweep: the booking is EXPIRED, once', async (_name, act, refusal) => {
+  it('reject during a sweep: the booking is EXPIRED, once', async () => {
     const booking = await createBooking(t.db);
     await endHold(booking.id);
-    const outcomes = await race(expireStaleHolds, [() => act(booking.id, booking.contactEmail)]);
-    expect(outcomes).toEqual([refusal]);
+    const outcomes = await race(expireStaleHolds, [() => reject(db, adminId, booking.id, 'ก')]);
+    expect(outcomes).toEqual(['INVALID_TRANSITION']);
     expect((await bookingRow(t.db, booking.id)).status).toBe('EXPIRED');
     expect(await events(t.db, booking.id)).toEqual(['BOOKING_EXPIRED']);
   });
 
-  it('approve during a sweep need not wait: the hold is over either way', async () => {
-    const booking = await createBooking(t.db);
-    await endHold(booking.id);
-    const held = await holdOpen(db, expireStaleHolds);
-    expect(await outcomeOf(approve(db, adminId, booking.id))).toBe('HOLD_EXPIRED');
-    await held.commit();
-    expect((await bookingRow(t.db, booking.id)).status).toBe('EXPIRED');
-  });
+  it.each([
+    ['approve', (id: string) => approve(db, adminId, id)],
+    [
+      'cancel by the booker',
+      (id: string, email: string) => cancelByBooker(db, emailSession(email), id),
+    ],
+  ] as const)(
+    '%s during a sweep need not wait: the hold is over either way',
+    async (_name, act) => {
+      const booking = await createBooking(t.db);
+      await endHold(booking.id);
+      const held = await holdOpen(db, expireStaleHolds);
+      expect(await outcomeOf(act(booking.id, booking.contactEmail))).toBe('HOLD_EXPIRED');
+      await held.commit();
+      expect((await bookingRow(t.db, booking.id)).status).toBe('EXPIRED');
+      expect(await events(t.db, booking.id)).toEqual(['BOOKING_EXPIRED']);
+    },
+  );
 
   it('a new booking during a sweep waits for it and gets the room', async () => {
     const booking = await createBooking(t.db);

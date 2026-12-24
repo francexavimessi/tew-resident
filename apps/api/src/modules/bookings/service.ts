@@ -35,7 +35,7 @@ import { assertMovable, lockBooking, moveBooking } from './transition';
  *
  *   PENDING   → APPROVED    approve           while the hold lasts
  *             → REJECTED    reject            with a reason
- *             → CANCELLED   cancelByBooker    starts the cooldown (AC-51)
+ *             → CANCELLED   cancelByBooker    while the hold lasts; starts the cooldown (AC-51)
  *             → EXPIRED     expire.ts
  *   APPROVED  → CANCELLED   adminCancel       with a reason
  *             → CHECKED_IN  checkIn
@@ -213,8 +213,8 @@ async function checkBlocklist(
  * Throws, in this order: NOT_FOUND (visit), INVALID_TRANSITION (visit not attended), VALIDATION
  * (room not in the visit), CONTACT_BLOCKED, ACTIVE_BOOKING_EXISTS, BOOKING_COOLDOWN (WEB),
  * VALIDATION (a day in the past or over a year ahead), DEPOSIT_SLIP_REQUIRED (WEB),
- * ROOM_NOT_AVAILABLE (also for a room that is archived or gone). What is wrong with the contact comes before what is wrong with the
- * room, since another room would not help.
+ * ROOM_NOT_AVAILABLE (also for a room that is archived or gone). What is wrong with the contact
+ * comes before what is wrong with the room, since another room would not help.
  */
 export async function createBooking(tx: Transaction, booking: NewBooking): Promise<{ id: string }> {
   const { source, roomId, moveInDate } = booking;
@@ -283,8 +283,9 @@ export async function createBooking(tx: Transaction, booking: NewBooking): Promi
 }
 
 /**
- * AC-12. Throws NOT_FOUND for a booking that is not theirs, or INVALID_TRANSITION. Locks the email
- * as well, so that a booking made at the same moment already sees the cooldown.
+ * AC-12. While the hold lasts: afterwards the booking has expired, swept or not, which starts no
+ * cooldown. Throws NOT_FOUND for a booking that is not theirs, HOLD_EXPIRED or INVALID_TRANSITION.
+ * Locks the email as well, so that a booking made at the same moment already sees the cooldown.
  */
 export async function cancelByBooker(db: Database, booker: Booker, id: string): Promise<void> {
   await db.transaction(async (tx) => {
@@ -293,7 +294,7 @@ export async function cancelByBooker(db: Database, booker: Booker, id: string): 
     await moveBooking(
       tx,
       booking.id,
-      { from: 'PENDING' },
+      { from: 'PENDING', needsHold: true },
       { status: 'CANCELLED', cancelledBy: 'BOOKER', cancelledAt: sql`now()` },
     );
     await revokeForItem(tx, { bookingId: id });

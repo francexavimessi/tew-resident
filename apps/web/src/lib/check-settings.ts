@@ -1,3 +1,4 @@
+import { siteUrl } from './seo/site-url';
 import { turnstileSiteKey } from './turnstile-site-key';
 
 /**
@@ -7,6 +8,7 @@ import { turnstileSiteKey } from './turnstile-site-key';
 export function checkSettings(): void {
   try {
     turnstileSiteKey();
+    siteUrl();
   } catch (error) {
     console.error(`The web server cannot start: ${error instanceof Error ? error.message : ''}`);
     process.exit(1);

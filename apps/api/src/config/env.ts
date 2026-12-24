@@ -102,7 +102,10 @@ export const envSchema = z.object({
       (entries) => entries.every(isAddressOrRange),
       'must be IP addresses or CIDR ranges (IPv4 /8 or narrower, IPv6 /48) separated by commas',
     ),
-  /** Public address of the site, without a trailing slash. Links in emails start with it. */
+  /**
+   * Public address of the site, without a trailing slash. Links in emails start with it. In
+   * production it must be https (see isSafeSiteUrl).
+   */
   PUBLIC_SITE_URL: z
     .string()
     .refine(isOrigin, 'must be an http(s) origin with no path, e.g. https://dorm.example.com')
@@ -203,6 +206,18 @@ function uploadsProblems(env: { NODE_ENV: string; UPLOADS_DIR: string }): Proble
     : [];
 }
 
+/** This machine itself, as `URL.hostname` writes it. */
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * Links in emails start with this address and carry tokens, and cookies are for https only.
+ * A production build may run on http on this machine, as e2e does.
+ */
+function isSafeSiteUrl(siteUrl: string): boolean {
+  const { protocol, hostname } = new URL(siteUrl);
+  return protocol === 'https:' || LOOPBACK.includes(hostname);
+}
+
 /** Defaults that are fine on a developer's machine and wrong or unsafe anywhere else. */
 const REQUIRED_IN_PRODUCTION = [
   'PUBLIC_SITE_URL',
@@ -231,6 +246,9 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
   if (env.NODE_ENV === 'production') {
     for (const variable of REQUIRED_IN_PRODUCTION) {
       if (!source[variable]) problems.push({ variable, reason: 'is required in production' });
+    }
+    if (!isSafeSiteUrl(env.PUBLIC_SITE_URL)) {
+      problems.push({ variable: 'PUBLIC_SITE_URL', reason: 'must be https:// in production' });
     }
     if (isTestSecret(env.TURNSTILE_SECRET_KEY ?? '') && !env.ALLOW_TEST_CAPTCHA) {
       problems.push({

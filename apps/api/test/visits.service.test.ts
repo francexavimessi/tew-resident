@@ -116,6 +116,53 @@ describe('AC-54: the slots on offer', () => {
     expect(await remainingAt('13:00')).toBe(2);
   });
 
+  it('shorter slots never shorten a visit: no more people at once than allowed', async () => {
+    await changeSchedule(t.db, adminId, { slotMinutes: 60 });
+    const first = await requestAt('v1@example.test', '10:00');
+    await changeSchedule(t.db, adminId, { slotMinutes: 30 });
+    expect(await remainingAt('10:30')).toBe(1);
+    const ten = await slotOn(t.db);
+    const eleven = new Date(ten.getTime() + 3_600_000);
+    // What is on offer is what a visitor gets: this slot keeps its end, others have the new length.
+    const [offered, next] = await listSlots(t.db, { from: await day(t.db, 1) });
+    const second = await requestAt('v2@example.test', '10:00');
+    expect(offered).toMatchObject({
+      startsAt: ten.toISOString(),
+      endsAt: (await visitRow(t.db, second.id)).endsAt.toISOString(),
+    });
+    expect(next?.endsAt).toBe(eleven.toISOString());
+    expect((await visitRow(t.db, first.id)).endsAt).toEqual(eleven);
+    // The row of the slot has one end, so the second visit counts until 11:00 too.
+    expect(await remainingAt('10:30')).toBe(0);
+    for (const email of ['v3@example.test', 'v4@example.test']) {
+      expect(await outcomeOf(requestAt(email, '10:30'))).toBe('SLOT_FULL');
+    }
+    expect(await outcomeOf(requestAt('v3@example.test', '11:00'))).toBe('ok');
+    expect((await readAdminSchedule(t.db)).affectedVisits).toEqual([]);
+  });
+
+  it('a slot that still reaches into the next one is offered only while both have room', async () => {
+    await changeSchedule(t.db, adminId, { slotMinutes: 60 });
+    await requestAt('v1@example.test', '10:00');
+    await changeSchedule(t.db, adminId, { slotMinutes: 30 });
+    await requestAt('v2@example.test', '10:30');
+    // Whoever joins at 10:00 stays until 11:00 by the row, and 10:30 is full.
+    expect(await remainingAt('10:00')).toBe(0);
+    expect(await outcomeOf(requestAt('v3@example.test', '10:00'))).toBe('SLOT_FULL');
+    expect((await readAdminSchedule(t.db)).affectedVisits).toEqual([]);
+  });
+
+  it('a slot takes the new length once nobody is left in it', async () => {
+    await changeSchedule(t.db, adminId, { slotMinutes: 60 });
+    const { id } = await requestAt('v1@example.test', '10:00');
+    await changeSchedule(t.db, adminId, { slotMinutes: 30 });
+    await cancelVisit(t.db, adminId, id, 'ก');
+    const next = await requestAt('v2@example.test', '10:00');
+    const ten = await slotOn(t.db);
+    expect((await visitRow(t.db, next.id)).endsAt).toEqual(new Date(ten.getTime() + 1_800_000));
+    expect(await remainingAt('10:30')).toBe(2);
+  });
+
   it('there are none while viewings are off or the day is closed', async () => {
     await t.db.insert(visitClosures).values({ date: await day(t.db, 1) });
     expect(await remainingAt('10:00')).toBeUndefined();

@@ -3,7 +3,8 @@
  * Canonical URLs, og:url, og:image, JSON-LD ids, the sitemap and robots.txt are built on it.
  *
  * It is read when a request is rendered, never at build time, so one image serves any domain
- * (AC-31). Production refuses to guess it; `pnpm dev` falls back to its own address.
+ * (AC-31). Production refuses to guess it, and refuses http: the session cookies and the links in
+ * emails need https. `pnpm dev` falls back to its own address.
  */
 
 /** Where `pnpm dev` serves the site. */
@@ -11,6 +12,9 @@ const DEV_SITE_URL = 'http://localhost:3000';
 
 const INVALID =
   'PUBLIC_SITE_URL must be an http(s) origin with no path, e.g. https://dorm.example.com';
+
+/** This very machine: the e2e run of the production build has no certificate. */
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 type Env = Record<string, string | undefined>;
 
@@ -37,6 +41,9 @@ export function siteUrl(env: Env = process.env): URL {
     !url.username &&
     !url.password;
   if (!isOrigin || !/^https?:\/\/[^/?#]+\/?$/.test(value)) throw new Error(INVALID);
+  if (env.NODE_ENV === 'production' && url.protocol !== 'https:' && !LOOPBACK.has(url.hostname)) {
+    throw new Error('PUBLIC_SITE_URL must be https in production, e.g. https://dorm.example.com');
+  }
   return new URL(url.origin);
 }
 

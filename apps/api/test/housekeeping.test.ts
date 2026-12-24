@@ -39,7 +39,7 @@ import {
   createRoomType,
   createUser,
 } from './factories';
-import { jpeg } from './fixtures/files';
+import { jpeg, pdf } from './fixtures/files';
 import { ageDatabase, useJobs } from './job-client';
 
 const t = useTestDb();
@@ -410,7 +410,6 @@ describe('uploads without a row', () => {
     it('a new, empty database deletes no picture, however old, and says so', async () => {
       await inUse(3);
       const before = await client.stored();
-      // The first database never had a worker, so it left no mark.
       await withOtherDatabase(async ({ clean: cleanOther }) => {
         expect(await cleanOther()).toMatchObject({ files: 0, orphanUploads: 0 });
       });
@@ -437,6 +436,44 @@ describe('uploads without a row', () => {
         expect(await client.stored()).toEqual(before);
       });
       expect(client.logs()).toContain('another-database');
+    });
+
+    it('nor the pictures of a database that never ran a job: it left its mark with the first', async () => {
+      await ageDatabase(t, 30);
+      await inUse(6);
+      await withOtherDatabase(async ({ db }) => {
+        const own = createFilesService({ db, storage: client.storage });
+        for (let n = 0; n < 2; n += 1) {
+          await client.ageStored(await own.upload({ kind: 'DEPOSIT_SLIP', data: pdf() }), 50);
+        }
+        const before = await client.stored();
+        expect(await clean()).toMatchObject({ orphanUploads: 0 });
+        expect(await client.stored()).toEqual(before);
+      });
+      expect(client.logs()).toContain('another-database');
+    });
+
+    it('stores nothing when the mark cannot be written, and leaves it again once it is gone', async () => {
+      const storage = {
+        ...client.storage,
+        put: (key: string, data: Uint8Array) =>
+          key.startsWith('databases/')
+            ? Promise.reject(new Error('disk full'))
+            : client.storage.put(key, data),
+      };
+      const uploading = createFilesService({ db: t.db, storage });
+      await expect(uploading.upload({ kind: 'DEPOSIT_SLIP', data: pdf() })).rejects.toThrow(
+        'disk full',
+      );
+      expect(await client.stored()).toEqual([]);
+      expect(await fileIds()).toEqual([]);
+
+      await client.upload('DEPOSIT_SLIP');
+      const marks = await client.storage.list('databases');
+      expect(marks).toHaveLength(1);
+      await rm(path.join(client.uploads, 'databases'), { recursive: true });
+      await client.upload('DEPOSIT_SLIP');
+      expect(await client.storage.list('databases')).toEqual(marks);
     });
 
     it('nor does a restored copy of the database, which does not know the latest uploads', async () => {
