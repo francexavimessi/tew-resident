@@ -1,10 +1,3 @@
-/**
- * `pnpm db:seed -- --config seed/dorm.example.json [--if-empty] [--demo-activity]`: loads a dorm
- * from a seed config into DATABASE_URL and its pictures into UPLOADS_DIR (see src/seed/load.ts).
- * An admin is created only when SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are both set, which
- * production refuses.
- * Exits 1 on failure. Logs counts only: never an email, a password or a config value.
- */
 import path from 'node:path';
 
 import { EnvError, loadStorageEnv } from '../config/env';
@@ -15,13 +8,20 @@ import { readSeedConfig, SeedConfigError } from '../seed/config-schema';
 import { parseSeedCommand, SeedError, seedDatabase } from '../seed/load';
 import { createLocalStorageDriver } from '../storage/local-driver';
 
-async function main(): Promise<void> {
+/**
+ * `seed --config seed/dorm.example.json [--if-empty] [--demo-activity]` (`pnpm db:seed -- …`):
+ * loads a dorm from a seed config into DATABASE_URL and its pictures into UPLOADS_DIR (see
+ * src/seed/load.ts). An admin is created only when SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are
+ * both set, which production refuses.
+ * Exits 1 on failure. Logs counts only: never an email, a password or a config value.
+ */
+export async function seed(args: string[]): Promise<number> {
   const bootLog = createLogger({ level: 'info' });
   let env;
   let command;
   try {
     env = loadStorageEnv();
-    command = parseSeedCommand(process.argv.slice(2));
+    command = parseSeedCommand(args);
   } catch (error) {
     if (error instanceof EnvError) {
       bootLog.fatal({ variables: error.variables }, error.message);
@@ -30,8 +30,7 @@ async function main(): Promise<void> {
     } else {
       throw error;
     }
-    process.exitCode = 1;
-    return;
+    return 1;
   }
 
   const log = createLogger({ level: env.LOG_LEVEL });
@@ -58,16 +57,15 @@ async function main(): Promise<void> {
       { ...summary, config: path.basename(command.configPath) },
       summary.seeded ? 'seed complete' : 'database already has a dorm; nothing seeded (--if-empty)',
     );
+    return 0;
   } catch (error) {
     if (error instanceof SeedConfigError || error instanceof SeedError) {
       log.fatal(error.message);
     } else {
       log.fatal({ err: error }, 'seed failed');
     }
-    process.exitCode = 1;
+    return 1;
   } finally {
     await connection.close();
   }
 }
-
-await main();

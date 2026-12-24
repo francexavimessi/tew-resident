@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -7,10 +8,15 @@ import pg from 'pg';
 import { isPgError, PG_ERROR } from './errors';
 
 /**
- * apps/api/drizzle, resolved from this source file. A bundled CLI (T11) must ship the folder and
- * pass its own path.
+ * The `drizzle` folder of apps/api, seen from the module this code runs in: src/db/migrate.ts, or
+ * dist/cli.js once it is bundled. The image ships the folder beside dist/.
  */
-export const MIGRATIONS_FOLDER = fileURLToPath(new URL('../../drizzle', import.meta.url));
+export function findMigrationsFolder(moduleUrl: string): string {
+  const bundled = fileURLToPath(new URL('../drizzle', moduleUrl));
+  return existsSync(bundled) ? bundled : fileURLToPath(new URL('../../drizzle', moduleUrl));
+}
+
+export const MIGRATIONS_FOLDER = findMigrationsFolder(import.meta.url);
 
 /** Drizzle records applied migrations here (its defaults). */
 const JOURNAL_TABLE = 'drizzle.__drizzle_migrations';
@@ -32,7 +38,7 @@ export const MIGRATION_QUERY_TIMEOUT_MS = MIGRATION_STATEMENT_TIMEOUT_MS + 10_00
 const CONNECT_TIMEOUT_MS = 5_000;
 
 /**
- * Exit codes of `pnpm db:migrate`. 75 is EX_TEMPFAIL: try again. Usually nothing was applied, but
+ * Exit codes of `cli migrate`. 75 is EX_TEMPFAIL: try again. Usually nothing was applied, but
  * the lock timeout can also come after COMMIT, while counting; running again is safe either way.
  */
 export const MIGRATION_EXIT_CODES = { FAILED: 1, LOCK_TIMEOUT: 75 } as const;

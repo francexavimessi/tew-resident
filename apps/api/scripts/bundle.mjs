@@ -1,7 +1,7 @@
 // Bundles the API entry points into dist/ for `node dist/<entry>.js`.
 // Workspace packages (@tew-resident/*) ship TypeScript source, so they are bundled in.
 // Every other runtime dependency stays external and must be installed next to dist/.
-// The worker runs the background jobs; T11 and T13 add more commands to the CLI.
+// The CLI's `migrate` reads the SQL files in drizzle/, which must be next to dist/ too.
 import { readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 

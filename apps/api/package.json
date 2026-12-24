@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file-if-exists=../../.env src/cli/migrate.ts",
-    "seed": "tsx --env-file-if-exists=../../.env src/cli/seed.ts"
+    "db:migrate": "tsx --env-file-if-exists=../../.env src/cli.ts migrate",
+    "seed": "tsx --env-file-if-exists=../../.env src/cli.ts seed"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.6",

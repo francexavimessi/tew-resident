@@ -1,5 +1,43 @@
-# Local development stack. For now the database and Mailpit; T11 adds the migrate, api, web and
-# caddy services. Start it with `docker compose up -d --wait db mailpit` (`pnpm db:up`: only db).
+# The local stack, for this machine only. `docker compose up --build` gives a ready, seeded system
+# at http://localhost:8080 and its emails at http://localhost:8025. No .env is needed.
+#
+#   caddy :8080 ─┬─ /api, /media ─> api ─┬─> db
+#                └─ the rest ─────> web ─┘ (web asks api)     worker ─> db, mailpit
+#
+# For `pnpm dev` start only `docker compose up -d --wait db mailpit` (`pnpm db:up`: only db).
+#
+# Compose reads .env too, and that one is written for `pnpm dev`. What cannot be right in both
+# places (addresses, ports, folders, NODE_ENV) is therefore fixed here; the ${...} below are all
+# that a variable or .env can change. scripts/smoke.sh runs this file beside a running stack by
+# changing the LOCAL_* ones.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: '5' }
+
+# The API and the worker: the same image, settings and pictures.
+x-api: &api
+  image: ${COMPOSE_PROJECT_NAME}-api:local
+  environment:
+    &api-environment # The image says production, which refuses the test keys, http and SEED_ADMIN_* used here.
+    NODE_ENV: development
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    DATABASE_URL: postgres://tew:tew_local_only@db:5432/tew_resident
+    PUBLIC_SITE_URL: &site-url http://localhost:${LOCAL_HTTP_PORT:-8080}
+    # Caddy's address and nobody else's: whoever is listed can claim to be any visitor.
+    TRUSTED_PROXIES: ${LOCAL_NET:-10.213.80}.10
+    SITE_INDEXABLE: ${SITE_INDEXABLE:-false}
+    # Always Mailpit, so no local action can email a real person.
+    SMTP_URL: smtp://mailpit:1025
+    MAIL_FROM: Tew Resident <no-reply@tew-resident.example>
+    MAIL_HOURLY_CAP: ${MAIL_HOURLY_CAP:-200}
+    # Unset: a key made from DATABASE_URL, and Cloudflare's test key that accepts everyone.
+    AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:-}
+    TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+  volumes:
+    - uploads:/data/uploads
+  logging: *logging
+
 services:
   db:
     image: postgres:17
@@ -11,7 +49,7 @@ services:
       POSTGRES_DB: tew_resident
     ports:
       # Reachable from this machine only (127.0.0.1), for `pnpm dev`, integration tests and e2e.
-      - '127.0.0.1:5432:5432'
+      - '127.0.0.1:${LOCAL_DB_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,16 +60,107 @@ services:
       timeout: 5s
       retries: 30
       start_period: 10s
+    logging: *logging
 
   # Catches every email of the local stack and shows it at http://localhost:8025; nothing leaves
-  # this machine. `pnpm dev`: SMTP_URL=smtp://127.0.0.1:1025. Services of this file (T11):
-  # SMTP_URL=smtp://mailpit:1025.
+  # this machine. `pnpm dev`: SMTP_URL=smtp://127.0.0.1:1025.
   mailpit:
     image: axllent/mailpit:v1.35
     ports:
       # This machine only: the emails hold working codes and links.
-      - '127.0.0.1:1025:1025'
-      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:${LOCAL_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${LOCAL_MAILPIT_PORT:-8025}:8025'
+    logging: *logging
+
+  # Runs once at every start, before api, worker and web: new migrations, then the seed, which
+  # leaves a database that has a dorm as it is.
+  migrate:
+    <<: *api
+    # Builds the image of api and worker too.
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ['sh', '-c', 'node dist/cli.js migrate && exec node dist/cli.js seed --if-empty']
+    environment:
+      <<: *api-environment
+      SEED_CONFIG: ${SEED_CONFIG:-seed/dorm.example.json}
+      SEED_DEMO: ${SEED_DEMO:-true}
+      # Both together create an admin, also in a database that has a dorm. No default on purpose.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck: { disable: true }
+    restart: 'no'
+
+  api:
+    <<: *api
+    # No `ports`: everything goes through caddy.
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # Background jobs and all emails. /api/health shows whether it works.
+  worker:
+    <<: *api
+    # Exec form: SIGTERM must reach node. It then finishes its work, for at most 40 s.
+    command: ['node', 'dist/worker.js']
+    stop_grace_period: 50s
+    # The image's check asks the HTTP server, and the worker has none.
+    healthcheck: { disable: true }
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    image: ${COMPOSE_PROJECT_NAME}-web:local
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    environment:
+      # A Next build always runs as production. That refuses Turnstile's test keys unless told.
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-1x00000000000000000000AA}
+      ALLOW_TEST_CAPTCHA: 'true'
+      API_INTERNAL_URL: http://api:4000
+      PUBLIC_SITE_URL: *site-url
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2.11
+    environment:
+      SITE_ADDRESS: ':8080'
+    ports:
+      # This machine only: the stack runs with test keys and demo data.
+      - '127.0.0.1:${LOCAL_HTTP_PORT:-8080}:8080'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      default:
+        # TRUSTED_PROXIES of the API.
+        ipv4_address: ${LOCAL_NET:-10.213.80}.10
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${LOCAL_NET:-10.213.80}.0/24
+          # Where the other containers get their addresses, so none can take Caddy's.
+          ip_range: ${LOCAL_NET:-10.213.80}.128/25
 
 volumes:
   pgdata:
+  uploads:

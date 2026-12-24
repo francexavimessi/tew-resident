@@ -38,8 +38,8 @@ function run(label: string, args: string[]): void {
 await recreateDatabase(databaseUrl);
 rmSync(UPLOADS_DIR, { recursive: true, force: true });
 mkdirSync(UPLOADS_DIR, { recursive: true });
-run('migrate', ['src/cli/migrate.ts']);
-run('seed', ['src/cli/seed.ts', '--config', SEED_CONFIG_PATH, '--demo-activity']);
+run('migrate', ['src/cli.ts', 'migrate']);
+run('seed', ['src/cli.ts', 'seed', '--config', SEED_CONFIG_PATH, '--demo-activity']);
 
 const server = spawn(process.execPath, [SERVER], {
   cwd: API_DIR,

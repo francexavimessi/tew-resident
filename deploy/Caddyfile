@@ -1,0 +1,14 @@
+# The one door to the site, for the local stack and for production (plan A6). SITE_ADDRESS says
+# where: `:8080` (compose.yaml, plain http) or a domain, for which Caddy gets a certificate.
+{$SITE_ADDRESS} {
+	# The API reads the visitor's address, host and protocol from X-Forwarded-For, -Host and -Proto.
+	# Caddy sets all three itself and drops what the client sent, because no `trusted_proxies` is
+	# configured: do not add it unless another proxy stands in front. scripts/smoke.sh checks this.
+	@api path /api /api/* /media /media/*
+	handle @api {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

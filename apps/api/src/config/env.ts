@@ -92,7 +92,7 @@ export const envSchema = z.object({
   /**
    * Addresses the reverse proxy (Caddy) connects from: IPs or CIDR ranges separated by commas.
    * Only these peers may set the client address, host and protocol with X-Forwarded-* headers.
-   * The default is this machine; containers set the subnet of the compose network (T11).
+   * The default is this machine; containers set Caddy's own address (compose.yaml).
    */
   TRUSTED_PROXIES: z
     .string()

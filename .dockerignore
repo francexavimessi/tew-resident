@@ -1,0 +1,34 @@
+# The build context of both images (apps/api/Dockerfile and apps/web/Dockerfile).
+# Nothing goes in unless it is listed here, so a new file with a secret stays out by itself.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps
+!packages
+!e2e/package.json
+
+# Never, wherever they are.
+**/.git
+**/.env
+**/.env.*
+**/node_modules
+**/.data
+**/uploads
+**/dist
+**/.next
+**/next-env.d.ts
+**/*.tsbuildinfo
+**/coverage
+**/test-results
+**/playwright-report
+**/*.log
+**/.DS_Store
+
+# Not needed for a build.
+**/Dockerfile
+**/*.test.ts
+**/*.test.tsx
+apps/api/test
+apps/web/AGENTS.md

@@ -27,6 +27,7 @@
 | zod                | 4.6.7                        |
 | ESLint             | 10.17.0                      |
 | PostgreSQL         | 17 (image `postgres:17`)     |
+| Caddy              | 2.11 (image `caddy:2.11`)    |
 | drizzle-orm        | 0.45.4                       |
 | drizzle-kit        | 0.31.11                      |
 | pg (node-postgres) | 8.23.1                       |
@@ -43,8 +44,67 @@ apps/api/drizzle        SQL migration (0000_core, 0001_room_status_view, ...)
 apps/api/test           integration test กับ PostgreSQL จริง (harness, factories, invariants)
 apps/web                Next.js App Router — ไม่เข้าถึง DB ดึงข้อมูลผ่าน API อย่างเดียว
 packages/shared         โค้ดที่ web และ api ใช้ร่วมกัน (เช่น money.ts) เป็น TypeScript source ไม่ต้อง build
-compose.yaml            stack บนเครื่อง: ตอนนี้มี db (PostgreSQL 17) และ mailpit (กล่องรับอีเมลสำหรับ dev)
+compose.yaml            stack บนเครื่องครบชุด: db, mailpit, migrate, api, worker, web, caddy
+deploy/Caddyfile        เส้นทางของ Caddy ใช้ร่วมกันทั้งบนเครื่องและ production
+scripts/smoke.sh        ทดสอบ stack ทั้งชุดใน project แยก แล้วลบทิ้งเอง
 ```
+
+## รันทั้งระบบด้วยคำสั่งเดียว
+
+```sh
+docker compose up --build
+```
+
+ได้ระบบพร้อมข้อมูลตัวอย่างที่ `http://localhost:8080` และกล่องอีเมลที่ `http://localhost:8025` ไม่ต้องมี `.env` และไม่ต้องติดตั้ง Node ครั้งแรกใช้เวลาหลายนาที (build image และวาดรูปตัวอย่าง) หยุดด้วย Ctrl+C ข้อมูลยังอยู่
+
+> ถ้าเคยสร้าง `tew-resident-db-1` ด้วย `docker run` หรือมีข้อมูลจาก `pnpm dev` อยู่แล้ว อ่าน "เมื่อมี DB ของ dev อยู่แล้ว" ก่อน
+
+- เปิดด้วย `localhost` เท่านั้น ไม่ใช่ `127.0.0.1` เพราะ API รับเฉพาะ `Origin` ที่ตรงกับ `PUBLIC_SITE_URL`
+- ทุกครั้งที่ start service `migrate` จะ apply migration ที่ค้าง แล้ว seed เฉพาะเมื่อ DB ยังไม่มีหอ (`--if-empty`) ข้อมูลที่มีอยู่ไม่ถูกเขียนทับ
+- ไม่มีบัญชี admin เริ่มต้น สร้างเองหลังระบบขึ้นแล้ว: `docker compose exec api node dist/cli.js admin-create` หรือตั้ง `SEED_ADMIN_EMAIL` และ `SEED_ADMIN_PASSWORD` (อย่างน้อย 12 ตัว) ก่อน `up` ซึ่งใช้บนเครื่อง dev เท่านั้น
+- สั่งงานเบื้องหลังทันที: `docker compose exec worker node dist/cli.js jobs run <ชื่อ>`
+- ทุก port เปิดเฉพาะ `127.0.0.1` ส่วน API ไม่เปิด port เลย เข้าได้ทาง Caddy เท่านั้น
+
+ตัวแปรที่ปรับได้ (ใน shell หรือ `.env`):
+
+| ตัวแปร                                                                                | ค่าเริ่มต้น                          | ใช้ทำอะไร                                                    |
+| ------------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------------------------- |
+| `LOCAL_HTTP_PORT`                                                                    | 8080                             | port ของเว็บ (`PUBLIC_SITE_URL` เปลี่ยนตาม)                    |
+| `LOCAL_DB_PORT`, `LOCAL_SMTP_PORT`, `LOCAL_MAILPIT_PORT`                             | 5432, 1025, 8025                 | port ของ PostgreSQL และ Mailpit                             |
+| `LOCAL_NET`                                                                          | `10.213.80`                      | 3 เลขแรกของ network /24 เปลี่ยนเมื่อ Docker แจ้ง `Pool overlaps` |
+| `SEED_CONFIG`, `SEED_DEMO`                                                           | `seed/dorm.example.json`, `true` | หอที่ seed และข้อมูลจำลอง (ไฟล์ต้องอยู่ใน `apps/api/seed/`)         |
+| `LOG_LEVEL`, `SITE_INDEXABLE`, `MAIL_HOURLY_CAP`, `AUTH_HMAC_KEY`, `TURNSTILE_*_KEY` | เหมือน `pnpm dev`                 | ดู `.env.example`                                            |
+
+ค่าอื่นใน `.env` (เช่น `DATABASE_URL`, `UPLOADS_DIR`, `SMTP_URL`) เป็นของ `pnpm dev` และไม่มีผลกับ stack นี้ อีเมลทุกฉบับจึงไปที่ Mailpit เสมอ
+
+### เมื่อมี DB ของ dev อยู่แล้ว
+
+Stack นี้ใช้ volume `tew-resident_pgdata` เดียวกับ `pnpm db:up` แต่เก็บรูปใน volume `tew-resident_uploads` ไม่ใช่ `apps/api/.data/uploads` ของ `pnpm dev`
+
+ถ้าแค่อยากลองระบบโดยไม่แตะ DB ของ dev ให้ใช้ project และ port แยก:
+
+```sh
+LOCAL_DB_PORT=5433 LOCAL_NET=10.213.79 docker compose -p tew-demo up --build
+docker compose -p tew-demo down -v   # ลบเฉพาะ tew-demo
+```
+
+(ถ้า Mailpit ของ dev เปิดอยู่ ให้ตั้ง `LOCAL_SMTP_PORT=1026 LOCAL_MAILPIT_PORT=8026` ด้วย)
+
+ถ้าต้องการให้ stack ใช้ DB ของ dev:
+
+1. ถ้า container `tew-resident-db-1` สร้างด้วย `docker run` compose จะไม่รู้จักและหยุดที่ `Conflict. The container name "/tew-resident-db-1" is already in use` โดยไม่แตะ container หรือข้อมูล ให้ลบเฉพาะ container: `docker stop tew-resident-db-1 && docker rm tew-resident-db-1` ข้อมูลอยู่ใน volume จึงไม่หาย (ห้ามลบ volume) ถ้า container สร้างด้วย compose อยู่แล้ว compose จะสร้างใหม่ให้เองบน volume เดิม
+2. `docker compose up --build` จะ apply migration ที่ค้างกับ DB นั้น และไม่ seed ถ้ามีหอแล้ว แต่ถ้าตั้ง `SEED_ADMIN_*` ไว้ จะเพิ่มบัญชี admin นั้น
+3. รูปที่อัปโหลดผ่าน `pnpm dev` จะเป็น 404 จนกว่าจะคัดลอกเข้า volume:
+
+   ```sh
+   COPYFILE_DISABLE=1 tar -C apps/api/.data/uploads -cf - . | docker compose exec -T api tar -C /data/uploads -xf -
+   ```
+
+อย่ารัน stack นี้กับ `pnpm dev` พร้อมกันบน DB เดียวกัน เพราะเก็บรูปคนละที่
+
+### ทดสอบ stack
+
+`scripts/smoke.sh` (ต้องมี `curl` และ `jq`) build image, เริ่ม stack จากศูนย์ใน project `tew-smoke` ที่ `http://localhost:18080`, ตรวจ health, งานเบื้องหลัง, จำนวนห้อง, หน้าเว็บ, รูป และการปลอม `X-Forwarded-For` แล้วลบ container, network และ volume ของตัวเองเสมอ รันข้าง stack ที่ใช้งานอยู่ได้ ไม่รับชื่อ project อื่นนอกจาก `tew-smoke` หรือ `tew-smoke-<ชื่อ>` ตัวเลือกอยู่ที่หัวไฟล์
 
 ## คำสั่ง
 
@@ -175,7 +235,7 @@ pnpm test                        # unit + integration
 ```
 
 - `compose.yaml` มี service `db` (image `postgres:17`, volume `pgdata`, healthcheck `pg_isready`) เปิด port ให้เฉพาะ `127.0.0.1:5432` user/password ในไฟล์ใช้บนเครื่อง dev เท่านั้น ห้ามใช้ที่อื่น
-- ลบข้อมูลทั้งหมดของ DB บนเครื่อง: `docker compose down -v`
+- ลบข้อมูลทั้งหมดบนเครื่อง ทั้ง DB และรูปใน volume `uploads`: `docker compose down -v` (กู้คืนไม่ได้)
 - Migration อยู่ที่ `apps/api/drizzle/` เป็นไฟล์ SQL ที่รีวิวได้ และเพิ่มได้อย่างเดียว (ไม่มี DROP/RENAME ของของเดิม) `pnpm db:migrate` apply ทุกไฟล์ที่ยังไม่ได้รันใน transaction เดียว และถือ advisory lock ไว้ จึงรันพร้อมกันหลายตัวได้โดยไม่ซ้ำ
 - แก้ schema: แก้ `apps/api/src/db/schema/*.ts` → `pnpm db:generate --name <ชื่อ>` → อ่าน SQL ที่ได้ → `pnpm db:migrate`; SQL ที่เขียนเอง (เช่น view): `pnpm db:generate --custom --name <ชื่อ>` แล้วใส่ SQL ในไฟล์ว่างที่ได้
 - สถานะห้องไม่ถูกเก็บในตาราง แต่คำนวณจาก view `room_status_view` (migration `0001`)
