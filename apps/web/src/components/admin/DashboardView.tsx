@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/states/EmptyState';
 import { buttonVariants } from '@/components/ui/button';
 import { isAdminPageReady } from '@/lib/admin-pages';
 
+import { RefreshOnReturn } from './RefreshOnReturn';
 import { StatCard } from './StatCard';
 
 const STATUS_ICON: Record<RoomStatus, { icon: LucideIcon; iconClassName: string }> = {
@@ -31,6 +32,15 @@ const STATUS_ICON: Record<RoomStatus, { icon: LucideIcon; iconClassName: string 
 
 /** The numbers of /admin, exactly as the API counted them (AC-25). */
 export function DashboardView({ dashboard }: { dashboard: Dashboard }) {
+  return (
+    <>
+      <RefreshOnReturn />
+      <Numbers dashboard={dashboard} />
+    </>
+  );
+}
+
+function Numbers({ dashboard }: { dashboard: Dashboard }) {
   const { rooms, occupancyPercent, pendingBookings, floors } = dashboard;
 
   if (rooms.total === 0) {

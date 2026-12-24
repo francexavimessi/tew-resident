@@ -12,6 +12,7 @@ import { apiRequest } from '@/lib/api/client';
 import { sendOnce } from '@/lib/api/send-once';
 
 import { AdminDialogTitle } from './AdminDialog';
+import { orGone } from './or-gone';
 import type { FloorItem } from './room-catalog';
 
 const { number, label } = newFloorSchema.shape;
@@ -32,35 +33,39 @@ export interface FloorFormProps {
   /** The floor to change. Left out: a new one. */
   floor?: FloorItem | undefined;
   onSaved: (message: string) => void;
+  /** It turned out that somebody else has deleted it. */
+  onGone?: (() => void) | undefined;
 }
 
 /** Adds or changes a floor (AC-17, AC-30). Goes inside an AdminDialog. */
-export function FloorForm({ floor, onSaved }: FloorFormProps) {
+export function FloorForm({ floor, onSaved, onGone }: FloorFormProps) {
   const form = useApiForm({
     schema: floorFormSchema,
     send: async (values) => {
       const body = { number: values.number, label: values.label ?? `ชั้น ${values.number}` };
-      const saved = await sendOnce(
-        () =>
-          floor
-            ? apiRequest('PATCH', `/api/admin/floors/${floor.id}`, { body, schema: floorSchema })
-            : apiRequest('POST', '/api/admin/floors', {
-                // An empty name is left to the API.
-                body: values.label === undefined ? { number: body.number } : body,
-                schema: floorSchema,
-              }),
-        async () => {
-          const plan = await apiRequest('GET', '/api/admin/floor-plan', {
-            schema: adminFloorPlanSchema,
-          });
-          return plan.floors.find(
-            (now) =>
-              now.number === body.number &&
-              now.label === body.label &&
-              (floor === undefined || now.id === floor.id),
-          );
-        },
-      );
+      const save = () =>
+        sendOnce(
+          () =>
+            floor
+              ? apiRequest('PATCH', `/api/admin/floors/${floor.id}`, { body, schema: floorSchema })
+              : apiRequest('POST', '/api/admin/floors', {
+                  // An empty name is left to the API.
+                  body: values.label === undefined ? { number: body.number } : body,
+                  schema: floorSchema,
+                }),
+          async () => {
+            const plan = await apiRequest('GET', '/api/admin/floor-plan', {
+              schema: adminFloorPlanSchema,
+            });
+            return plan.floors.find(
+              (now) =>
+                now.number === body.number &&
+                now.label === body.label &&
+                (floor === undefined || now.id === floor.id),
+            );
+          },
+        );
+      const saved = floor ? await orGone('ชั้น', save, onGone) : await save();
       onSaved(floor ? `บันทึก ${saved.label} แล้ว` : `เพิ่ม ${saved.label} แล้ว`);
     },
   });

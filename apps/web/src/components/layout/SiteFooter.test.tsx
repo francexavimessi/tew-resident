@@ -34,6 +34,21 @@ describe('SiteFooter', () => {
     );
   });
 
+  it('links the bookings of a guest (AC-12)', () => {
+    render(<SiteFooter dormName="หอพักเทวา" />);
+    expect(screen.getByRole('link', { name: 'การจองของฉัน' })).toHaveAttribute(
+      'href',
+      '/my/bookings',
+    );
+  });
+
+  it('has links that are high enough for a finger', () => {
+    render(<SiteFooter dormName="หอพักเทวา" phone="021234567" lineUrl="https://line.me/x" />);
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(4);
+    for (const link of links) expect(link).toHaveClass('min-h-11');
+  });
+
   it('leaves out contact details that are not set', () => {
     render(<SiteFooter dormName="หอพักเทวา" />);
     expect(screen.queryByRole('link', { name: /โทร|LINE/ })).not.toBeInTheDocument();

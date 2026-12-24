@@ -148,6 +148,21 @@ describe('CreateBookingDialog (AC-49)', () => {
     expect(creations()).toEqual([sent, sent]);
   });
 
+  it('asks before it closes while it asks about a blocked contact, and after going back', async () => {
+    create = () => Promise.reject(new ApiError(409, 'CONTACT_BLOCKED', 'ถูกบล็อกอยู่'));
+    await open();
+    await fill();
+    await submit();
+    const question = () => screen.queryByRole('group', { name: 'มีข้อมูลที่ยังไม่ได้บันทึก' });
+    await screen.findByRole('button', { name: 'กลับไปแก้ไข' });
+    await userEvent.keyboard('{Escape}');
+    expect(question()).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'ทำต่อ' }));
+    await userEvent.click(screen.getByRole('button', { name: 'กลับไปแก้ไข' }));
+    await userEvent.keyboard('{Escape}');
+    expect(question()).toBeVisible();
+  });
+
   it('reads the rooms again when the room was taken, and keeps the rest', async () => {
     create = () => {
       rooms = () => Promise.resolve(plan('303'));

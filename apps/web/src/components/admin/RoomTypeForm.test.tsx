@@ -136,3 +136,13 @@ describe('an existing type', () => {
     expect(apiRequest).not.toHaveBeenCalled();
   });
 });
+
+it('says that the type was deleted meanwhile, and what to do', async () => {
+  apiRequest.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'ไม่พบข้อมูลที่ต้องการ'));
+  open(makeRoomType());
+  await userEvent.type(box(/^ชื่อประเภท/), 'ใหม่');
+  await save();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'ประเภทนี้ถูกลบไปแล้ว จึงไม่ได้บันทึก ปิดหน้าต่างนี้แล้วเพิ่มใหม่ถ้ายังต้องการ',
+  );
+});

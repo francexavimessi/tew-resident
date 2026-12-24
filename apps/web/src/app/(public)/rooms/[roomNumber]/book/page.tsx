@@ -1,13 +1,11 @@
-import { formatBaht } from '@tew-resident/shared/money';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { AlternativeRooms } from '@/components/booking/AlternativeRooms';
 import { BookingFlow } from '@/components/booking/BookingFlow';
 import { ContactButtons } from '@/components/contact/ContactButtons';
-import { bookHref, roomHref } from '@/components/floor-plan/PublicRoomLink';
+import { bookHref } from '@/components/floor-plan/PublicRoomLink';
 import { MoveInCost } from '@/components/room/MoveInCost';
-import { RoomStatusBadge } from '@/components/room/RoomStatusBadge';
 import { buttonVariants } from '@/components/ui/button';
 import type { PublicRoomDetail } from '@/lib/api/public-types';
 import { getRoomSuggestions, getSite } from '@/lib/api/server';
@@ -71,15 +69,16 @@ export default async function BookPage({ params }: Params) {
 
   return (
     <div className="mx-auto w-full max-w-xl px-4 py-8">
-      <h1 className="text-2xl font-semibold text-ink">{`จองห้อง ${room.number}`}</h1>
-      <p className="mt-1 mb-4 flex flex-wrap items-center gap-2 text-ink-muted">
-        {room.typeName} · {formatBaht(room.rentSatang)}/เดือน
-        <RoomStatusBadge status={room.status} />
-      </p>
       <BookingFlow
         // Another room is another request: nothing of the last one may stay.
         key={room.number}
-        room={{ number: room.number, typeCode: room.typeCode }}
+        room={{
+          number: room.number,
+          typeCode: room.typeCode,
+          typeName: room.typeName,
+          rentSatang: room.rentSatang,
+          status: room.status,
+        }}
         isAvailable={isAvailable}
         requiresSlip={site?.features.requireDepositSlip ?? false}
         siteKey={turnstileSiteKey()}
@@ -92,9 +91,6 @@ export default async function BookPage({ params }: Params) {
         }
         unavailable={isAvailable ? null : await NotAvailable({ room, contact })}
       />
-      <Link href={roomHref(room.number)} className={`${buttonVariants({ variant: 'ghost' })} mt-4`}>
-        {`กลับไปที่ห้อง ${room.number}`}
-      </Link>
     </div>
   );
 }

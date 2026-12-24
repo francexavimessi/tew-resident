@@ -86,6 +86,13 @@ describe('PhotoEditDialog', () => {
     expect(apiRequest).not.toHaveBeenCalled();
   });
 
+  it('says that the photo was deleted meanwhile', async () => {
+    apiRequest.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'ไม่พบข้อมูลที่ต้องการ'));
+    open();
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('รูปนี้ถูกลบไปแล้ว จึงไม่ได้บันทึก');
+  });
+
   it('without an answer looks whether it was saved', async () => {
     apiRequest.mockRejectedValue(new ApiError(0, 'NETWORK', 'x'));
     const now = [makePhoto(1), makePhoto(2, { altText: 'ใหม่' })];

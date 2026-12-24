@@ -42,7 +42,7 @@ export function StickyActionBar({
       data-sticky-action-bar=""
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgb(23_37_61/0.08)] lg:hidden"
     >
-      <div className="mx-auto flex max-w-xl items-center gap-2">
+      <div className="mx-auto flex max-w-xl flex-wrap items-center gap-2">
         {tel ? (
           <a href={tel} aria-label={`โทร ${phone}`} className={iconLink}>
             <Phone aria-hidden="true" className="size-4" />

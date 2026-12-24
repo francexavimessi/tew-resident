@@ -2,9 +2,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { saveDraft } from '@/lib/booking-draft';
 import { readPending, savePending } from '@/lib/pending-request';
 import { CONTACT, REQUEST_ID } from '@/test/booker-fixtures';
 import { fakeTurnstile, TEST_SITE_KEY } from '@/test/fake-turnstile';
+import { makeRoom } from '@/test/room-fixtures';
 
 import { BookingFlow } from './BookingFlow';
 
@@ -22,7 +24,7 @@ const pending = (subject = '301') => ({
 const setup = (props: Partial<ComponentProps<typeof BookingFlow>> = {}) =>
   render(
     <BookingFlow
-      room={{ number: '301', typeCode: 'air' }}
+      room={makeRoom()}
       isAvailable
       requiresSlip={false}
       siteKey={TEST_SITE_KEY}
@@ -97,6 +99,41 @@ describe('BookingFlow', () => {
     expect(sessionStorage).toHaveLength(0);
     expect(localStorage).toHaveLength(0);
     expect(screen.queryByLabelText('ชื่อ-นามสกุล')).not.toBeInTheDocument();
+  });
+
+  it('is about the room that was chosen instead of a taken one, to the end', async () => {
+    saveDraft({
+      contactName: 'สมหญิง ใจดี',
+      contactPhone: '0812345678',
+      contactEmail: 'a@example.com',
+      moveInDate: '2027-01-05',
+      hadSlip: false,
+    });
+    savePending('booking', pending());
+    setup({ room: makeRoom({ status: 'RESERVED' }), isAvailable: false });
+    const page = () => screen.getByRole('heading', { level: 1 });
+    const back = () => screen.getByRole('link', { name: /กลับไปที่ห้อง/ });
+    expect(page()).toHaveTextContent('จองห้อง 301');
+    expect(back()).toHaveAttribute('href', '/rooms/301');
+
+    const other = makeRoom({ number: '402', typeName: 'พัดลม', rentSatang: 320_000 });
+    mocks.apiRequest.mockResolvedValue({ outcome: 'ROOM_NOT_AVAILABLE', alternatives: [other] });
+    fireEvent.input(screen.getByRole('textbox', { name: /รหัส/ }), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันอีเมล' }));
+    fireEvent.click(await screen.findByRole('button', { name: /จองห้อง 402/ }));
+    expect(page()).toHaveTextContent('จองห้อง 402');
+    const line = screen.getByText(/พัดลม · 3,200/);
+    expect(line).toHaveTextContent('ว่าง');
+    expect(back()).toHaveAttribute('href', '/rooms/402');
+
+    mocks.uploadRequest.mockResolvedValue({ outcome: 'BOOKING_CREATED' });
+    mocks.apiRequest.mockResolvedValue({ bookings: [], visits: [] });
+    fireEvent.click(screen.getByRole('checkbox', { name: /ยินยอม/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'จองห้อง 402' }));
+    expect(await screen.findByRole('heading', { name: 'ส่งคำขอจองห้อง 402 แล้ว' })).toBeVisible();
+    expect(page()).toHaveTextContent('จองห้อง 402');
+    expect(line).toHaveTextContent('ติดจอง');
+    expect(document.body).not.toHaveTextContent('301');
   });
 
   it.each([

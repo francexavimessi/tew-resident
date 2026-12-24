@@ -49,15 +49,15 @@ export function LeaveGuard({ isActive }: { isActive: boolean }) {
       event.stopPropagation();
       setLeave(() => () => window.location.assign(href));
     };
-    const onPopState = (event: PopStateEvent) => {
+    const onBack = () => {
       const page = here.current;
-      if (page === null || window.location.pathname === page.path) return;
-      event.stopImmediatePropagation();
+      if (page === null || window.location.pathname === page.path) return false;
       window.history.pushState(page.state, '', page.href);
       setLeave(() => () => window.history.back());
+      return true;
     };
     window.addEventListener('click', onClick, true);
-    const endBackGuard = guardBack(onPopState);
+    const endBackGuard = guardBack(onBack);
     const endLeaveGuard = guardLeaving((next) => setLeave(() => next));
     return () => {
       window.removeEventListener('click', onClick, true);

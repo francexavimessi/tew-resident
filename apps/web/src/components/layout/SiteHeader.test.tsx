@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { SiteHeader } from './SiteHeader';
@@ -26,5 +27,28 @@ describe('SiteHeader', () => {
     render(<SiteHeader dormName="หอพักเทวา" />);
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'ห้องว่าง' })).toHaveAttribute('href', '/rooms');
+  });
+
+  it('leads a guest back to their bookings (AC-12)', () => {
+    render(<SiteHeader dormName="หอพักเทวา" />);
+    expect(screen.getByRole('link', { name: 'การจองของฉัน' })).toHaveAttribute(
+      'href',
+      '/my/bookings',
+    );
+  });
+
+  it('has the links behind one button on a phone', async () => {
+    const user = userEvent.setup();
+    render(<SiteHeader dormName="หอพักเทวา" />);
+    const button = screen.getByRole('button', { name: 'เมนู' });
+    const list = document.getElementById(button.getAttribute('aria-controls') ?? '');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(list).toHaveClass('max-sm:hidden');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(list).not.toHaveClass('max-sm:hidden');
+    await user.keyboard('{Escape}');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
   });
 });

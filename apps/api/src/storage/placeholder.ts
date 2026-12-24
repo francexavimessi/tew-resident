@@ -20,7 +20,7 @@ import { OG_IMAGE, OG_VARIANT } from './uploads';
 export const PLACEHOLDER_CACHE_PREFIX = 'cache/placeholder';
 
 /** Bump when the design changes, so every cached picture is rendered again. */
-const DESIGN_VERSION = 1;
+const DESIGN_VERSION = 2;
 
 /** Cards show covers at 4:3, so the width variants are 4:3. */
 function dimensionsOf(variant: string): { width: number; height: number } {
@@ -66,6 +66,32 @@ const graphemes = new Intl.Segmenter('th', { granularity: 'grapheme' });
 
 function graphemeCount(text: string): number {
   return [...graphemes.segment(text)].length;
+}
+
+/** The name without emoji: in one colour with the fonts of the server they are only blots. */
+function drawnName(dormName: string): string {
+  return dormName
+    .replace(
+      /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|\p{Emoji_Modifier}|\u200D|\uFE0F/gu,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const words = new Intl.Segmenter('th', { granularity: 'word' });
+
+/** Two lines of about the same length, split between words, or one if there is only one word. */
+function inTwoLines(name: string): string[] {
+  const parts = [...words.segment(name)].map(({ segment }) => segment);
+  let best = [name];
+  let longest = Infinity;
+  for (let index = 1; index < parts.length; index += 1) {
+    const lines = [parts.slice(0, index).join('').trim(), parts.slice(index).join('').trim()];
+    const length = Math.max(...lines.map(graphemeCount));
+    if (length < longest && !lines.includes('')) [best, longest] = [lines, length];
+  }
+  return best;
 }
 
 interface Box {
@@ -122,20 +148,26 @@ function buildingMark(box: Box): string {
 /** The placeholder as SVG. The name is escaped; the logo, if any, is composited later. */
 export function placeholderSvg(dormName: string, layout: Layout): string {
   const { width, height } = layout;
-  const name = dormName.trim();
+  const name = drawnName(dormName);
   const box = layout.logo ?? markBox(width, height, name !== '');
 
   let text = '';
   if (name !== '') {
-    const fontSize = Math.max(
-      10,
-      Math.min(height * 0.11, (width * 0.84) / (graphemeCount(name) * 0.62)),
-    );
-    text =
-      `<text x="${width / 2}" y="${Math.round(height * 0.78)}" text-anchor="middle" ` +
-      `font-family="IBM Plex Sans Thai, Noto Sans Thai, Sarabun, Thonburi, Tahoma, sans-serif" ` +
-      `font-weight="600" font-size="${fontSize.toFixed(1)}" fill="${COLORS['primary-hover']}">` +
-      `${escapeXml(name)}</text>`;
+    const fitting = (lines: string[]) =>
+      (width * 0.84) / (Math.max(...lines.map(graphemeCount)) * 0.62);
+    const isLong = fitting([name]) < height * 0.07;
+    const lines = isLong ? inTwoLines(name) : [name];
+    const fontSize = Math.max(10, Math.min(height * (isLong ? 0.085 : 0.11), fitting(lines)));
+    const top = height * (lines.length > 1 ? 0.75 : 0.78);
+    text = lines
+      .map(
+        (line, index) =>
+          `<text x="${width / 2}" y="${Math.round(top + index * fontSize * 1.4)}" text-anchor="middle" ` +
+          `font-family="IBM Plex Sans Thai, Noto Sans Thai, Sarabun, Thonburi, Tahoma, sans-serif" ` +
+          `font-weight="600" font-size="${fontSize.toFixed(1)}" fill="${COLORS['primary-hover']}">` +
+          `${escapeXml(line)}</text>`,
+      )
+      .join('');
   }
 
   return [
@@ -179,7 +211,7 @@ export async function renderPlaceholder(
   variant: string,
 ): Promise<Buffer> {
   const { width, height } = dimensionsOf(variant);
-  const hasName = profile.dormName.trim() !== '';
+  const hasName = drawnName(profile.dormName) !== '';
   const box = markBox(width, height, hasName);
   const logo = profile.logo ? await fitLogo(profile.logo, box) : null;
 

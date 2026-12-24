@@ -114,7 +114,7 @@ export function GuestBookingForm({
 
   return (
     <form {...form.props} onChange={keep} className="space-y-4">
-      <FormError error={form.error} isLogin />
+      <FormError error={form.error} isLogin contact={contact} />
       {isUnavailable ? <ContactButtons {...contact} /> : null}
       <BookingFields
         errors={form.errors}

@@ -14,7 +14,7 @@ export function OtherAvailableRooms({ rooms }: OtherAvailableRoomsProps) {
   if (rooms.length === 0) return null;
   return (
     <section aria-labelledby="other-rooms-heading">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 id="other-rooms-heading" className="text-xl font-semibold text-ink">
           ห้องอื่นที่ยังว่าง
         </h2>
@@ -25,12 +25,12 @@ export function OtherAvailableRooms({ rooms }: OtherAvailableRoomsProps) {
           ดูห้องว่างทั้งหมด
         </Link>
       </div>
-      <ul role="list" className="mt-3 grid gap-3 sm:grid-cols-3">
+      <ul role="list" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
         {rooms.map((room) => (
           <li key={room.number}>
             <Link
               href={roomHref(room.number)}
-              className="flex gap-3 rounded-2xl bg-surface p-2.5 hover:shadow-md sm:flex-col"
+              className="flex gap-3 rounded-2xl bg-surface p-2.5 hover:shadow-md max-sm:flex-wrap sm:flex-col"
             >
               <span className="relative aspect-4/3 w-28 shrink-0 overflow-hidden rounded-xl bg-primary-tint sm:w-full">
                 <Image
@@ -41,7 +41,7 @@ export function OtherAvailableRooms({ rooms }: OtherAvailableRoomsProps) {
                   className="object-cover"
                 />
               </span>
-              <span className="flex min-w-0 flex-col justify-center">
+              <span className="flex min-w-0 flex-col justify-center max-sm:flex-1 max-sm:basis-32">
                 <span className="font-semibold text-ink">
                   ห้อง {room.number} · {room.typeName}
                 </span>

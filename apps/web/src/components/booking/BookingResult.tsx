@@ -22,6 +22,7 @@ import { BlockedNotice } from '@/components/verification/BlockedNotice';
 import type { ElsewhereOutcome } from '@/components/verification/use-verification-status';
 import { DirectVisitForm } from '@/components/visits/DirectVisitForm';
 import { VisitResult } from '@/components/visits/VisitResult';
+import type { PublicRoomCard } from '@/lib/api/public-types';
 import { clearDraft } from '@/lib/booking-draft';
 import type { DormContact } from '@/lib/contact';
 import type { MoveInRange } from '@/lib/move-in';
@@ -87,6 +88,10 @@ export interface BookingResultProps {
   visitsEnabled?: boolean;
   moveIn: MoveInRange;
   contact: DormContact;
+  /** Another room was chosen: from here on this is about that one. */
+  onChoose?: (room: PublicRoomCard) => void;
+  /** The answer to a booking that was sent from here. */
+  onAnswer?: (outcome: Confirmation['outcome']) => void;
 }
 
 /**
@@ -119,6 +124,7 @@ export function BookingResult(props: BookingResultProps) {
       onResult={(result) => {
         setChosen(null);
         setLatest({ confirmation: result, room: target });
+        props.onAnswer?.(result.outcome);
       }}
     />
   );
@@ -161,7 +167,13 @@ export function BookingResult(props: BookingResultProps) {
               ? 'เลือกจองห้องอื่นที่ยังว่างได้เลย ไม่ต้องยืนยันอีเมลใหม่'
               : 'ตอนนี้ไม่มีห้องว่างห้องอื่น ติดต่อหอพักเพื่อสอบถามห้องที่กำลังจะว่างได้'}
           </p>
-          <AlternativeRooms rooms={alternatives} onChoose={setChosen} />
+          <AlternativeRooms
+            rooms={alternatives}
+            onChoose={(card) => {
+              setChosen(card);
+              props.onChoose?.(card);
+            }}
+          />
           {room === null && props.visitsEnabled ? (
             <Button type="button" variant="secondary" onClick={() => setVisiting(true)}>
               นัดดูห้องอื่น

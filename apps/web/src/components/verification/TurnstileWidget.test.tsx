@@ -87,6 +87,32 @@ describe('TurnstileWidget', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['still waits after a request that failed', null],
+    ['has given up', 'error-callback' as const],
+  ])('starts anew as soon as the network is back, when it %s', async (_, event) => {
+    const turnstile = fakeTurnstile();
+    render(<Probe />);
+    await turnstile.pass();
+    await userEvent.click(screen.getByRole('button', { name: 'sent' }));
+    if (event) await turnstile.tell(event);
+    act(() => void window.dispatchEvent(new Event('online')));
+    await vi.waitFor(() => expect(turnstile.render).toHaveBeenCalledTimes(2));
+    expect(turnstile.remove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await turnstile.pass('back');
+    expect(token()).toBe('back');
+  });
+
+  it('keeps a token that is there when the network comes back', async () => {
+    const turnstile = fakeTurnstile();
+    render(<Probe />);
+    await turnstile.pass('good');
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(token()).toBe('good');
+    expect(turnstile.render).toHaveBeenCalledTimes(1);
+  });
+
   it('asks for another browser when this one cannot run it', async () => {
     const turnstile = fakeTurnstile();
     render(<Probe />);

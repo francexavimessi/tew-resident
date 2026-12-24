@@ -388,3 +388,21 @@ test('the page is the same for somebody who is signed in to an account', async (
   expect(asGuest).toContain('name="contactEmail"');
   expect(await main(admin)).toBe(asGuest);
 });
+
+test('a short loss of the network keeps the form, which can be sent soon after (AC-57)', async ({
+  page,
+  request,
+}) => {
+  const [room] = await freeRooms(request, 1);
+  await fillBooking(page, room!.number, newEmail('guest'));
+  const send = page.getByRole('button', { name: 'ส่งคำขอจอง' });
+  await expect(send).toBeEnabled({ timeout: 20_000 });
+  await page.context().setOffline(true);
+  await send.click();
+  await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(send).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByLabel('ชื่อ-นามสกุล')).toHaveValue(GUEST_NAME);
+  await sendBooking(page);
+});

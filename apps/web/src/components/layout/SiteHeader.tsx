@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { Person } from '@/lib/account-menu';
 import type { MediaRef } from '@/lib/api/public-types';
 
+import { SiteNav } from './SiteNav';
 import { UserMenu } from './UserMenu';
 
 export interface SiteHeaderProps {
@@ -14,12 +15,15 @@ export interface SiteHeaderProps {
   person?: Person | undefined;
 }
 
-/** Header: logo and dorm name (home link), a link to the available rooms, and the user menu. */
+/** Header: logo and dorm name (home link), the links of SiteNav, and the user menu. */
 export function SiteHeader({ dormName, logo, person }: SiteHeaderProps) {
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2">
-        <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-lg py-1">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-3 px-4 py-2">
+        <Link
+          href="/"
+          className="flex min-w-0 flex-1 basis-32 items-center gap-2.5 rounded-lg py-1"
+        >
           {logo ? (
             // alt="" because the dorm name right next to it already names the link
             <Image
@@ -41,13 +45,8 @@ export function SiteHeader({ dormName, logo, person }: SiteHeaderProps) {
             {dormName}
           </span>
         </Link>
-        <nav aria-label="เมนูหลัก" className="flex shrink-0 items-center">
-          <Link
-            href="/rooms"
-            className="inline-flex h-11 items-center rounded-lg px-2 text-sm font-semibold text-primary hover:text-primary-hover"
-          >
-            ห้องว่าง
-          </Link>
+        <nav aria-label="เมนูหลัก" className="ml-auto flex shrink-0 items-center">
+          <SiteNav />
           <UserMenu person={person} />
         </nav>
       </div>

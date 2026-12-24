@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '@/lib/api/error';
 import {
   makeAdminFloor,
   makeAdminRoom,
@@ -119,6 +120,20 @@ describe('choosing many', () => {
     expect(screen.getByRole('region', { name: 'ห้องที่เลือก' })).toHaveTextContent('เลือก 1 ห้อง: 303');
   });
 
+  it('reads the page again when the admin comes back, but not with rooms chosen', async () => {
+    const comeBack = () => fireEvent(document, new Event('visibilitychange'));
+    render(page());
+    comeBack();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await chooseMany();
+    await userEvent.click(box('301'));
+    comeBack();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await userEvent.click(box('301'));
+    comeBack();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it('takes the focus to the heading when the room that had it is removed', async () => {
     const user = userEvent.setup();
     const { rerender } = render(page());
@@ -161,6 +176,21 @@ describe('floors', () => {
     );
     expect(await screen.findByText(/เพิ่ม ชั้น 6 แล้ว/)).toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('says that a floor was deleted meanwhile, and shows the plan as it is now after that', async () => {
+    const user = userEvent.setup();
+    render(page());
+    await user.click(screen.getByRole('button', { name: 'จัดการ ชั้น 4' }));
+    await user.click(screen.getByRole('button', { name: 'แก้ไขชั้น' }));
+    apiRequest.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'ไม่พบข้อมูลที่ต้องการ'));
+    await user.type(screen.getByRole('textbox', { name: /^ชื่อชั้น/ }), 'ใหม่');
+    await user.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ชั้นนี้ถูกลบไปแล้ว จึงไม่ได้บันทึก');
+    expect(refresh).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'ปิดเลย' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('has its actions behind one button of the floor', async () => {

@@ -89,7 +89,7 @@ export function VisitForm({
       <NoLockNotice
         roomNumbers={room && choice.roomNumbers.length === 1 ? choice.roomNumbers : []}
       />
-      <FormError error={form.error} isLogin />
+      <FormError error={form.error} isLogin contact={contact} />
       {form.error?.code === 'CAPTCHA_UNAVAILABLE' ? <ContactButtons {...contact} /> : null}
       <VisitFields options={options} choice={choice} errors={form.errors} contact={contact}>
         <EmailField

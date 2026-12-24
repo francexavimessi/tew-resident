@@ -20,7 +20,7 @@ import { sendOnce } from '@/lib/api/send-once';
 import { moveInRange } from '@/lib/move-in';
 import { goTo } from '@/lib/navigate';
 
-import { AdminDialogTitle } from './AdminDialog';
+import { AdminDialogTitle, UNSAVED, useCloseGuard } from './AdminDialog';
 import { ConfirmAction } from './ItemDialogParts';
 import { StepForm } from './StepForm';
 
@@ -59,6 +59,7 @@ export function BookFromVisitDialog({ visit, onConflict, onBack }: BookFromVisit
   /** What was chosen for a blocked contact: put back when the admin returns to the form. */
   const [typed, setTyped] = useState<Typed>();
   const [isAsking, setAsking] = useState(false);
+  useCloseGuard(typed ? UNSAVED : null);
   const numberOf = (id: string) => visit.rooms.find((room) => room.id === id)?.number;
 
   const readVisit = () => apiRequest('GET', path, { schema: adminVisitDetailSchema });

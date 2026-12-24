@@ -88,7 +88,7 @@ export default async function RoomPage({ params }: Params) {
           ห้องทั้งหมด
         </Link>
 
-        <div className="mt-1 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:gap-x-8">
+        <div className="mt-1 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:gap-x-8">
           <div className="min-w-0 lg:col-start-1">
             <GalleryLightbox items={room.gallery}>
               <RoomGallery roomNumber={room.number} items={room.gallery} />

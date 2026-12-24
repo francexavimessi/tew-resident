@@ -159,7 +159,11 @@ function Period({ at, today }: Place) {
           {now}
         </Link>
         {/* An empty or impossible date leads to today. */}
-        <Form action="/admin/visits" prefetch={false} className="flex items-center gap-2">
+        <Form
+          action="/admin/visits"
+          prefetch={false}
+          className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
+        >
           <label htmlFor={dateId} className="sr-only">
             ไปวันที่
           </label>

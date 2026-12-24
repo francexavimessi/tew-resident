@@ -241,8 +241,8 @@ export function VisitDetailSheet({ id, onDone, onChanged }: VisitDetailSheetProp
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <AdminDialogTitle>{`นัดดูห้อง ${shortDate(slotDay(visit.startsAt))} ${slotTime(visit.startsAt)} น.`}</AdminDialogTitle>
+      <AdminDialogTitle>{`นัดดูห้อง ${shortDate(slotDay(visit.startsAt))} ${slotTime(visit.startsAt)} น.`}</AdminDialogTitle>
+      <div className="-mt-3 space-y-1">
         <ItemStatusBadge status={status} />
       </div>
       <ResultBar {...notice} onDismiss={() => setNotice(NO_NOTICE)} />

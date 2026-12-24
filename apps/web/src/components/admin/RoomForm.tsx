@@ -19,6 +19,7 @@ import { sendOnce } from '@/lib/api/send-once';
 
 import { AdminDialogTitle } from './AdminDialog';
 import { changedFields } from './changed-fields';
+import { orGone } from './or-gone';
 import { type FloorItem, type RoomCatalog, roomsNumbered } from './room-catalog';
 import { chosenSchema, SHARED_LISTS, SharedRoomFields, sharedRoomShape } from './room-fields';
 
@@ -81,15 +82,17 @@ export interface RoomFormProps {
   /** Chosen at first for a new room. */
   floorId?: string | undefined;
   onSaved: (message: string) => void;
+  /** It turned out that somebody else has deleted it. */
+  onGone?: (() => void) | undefined;
 }
 
 /** Adds or changes one room (AC-17, AC-18). Goes inside an AdminDialog. */
-export function RoomForm({ floors, catalog, room, floorId, onSaved }: RoomFormProps) {
+export function RoomForm({ floors, catalog, room, floorId, onSaved, onGone }: RoomFormProps) {
   const form = useApiForm({
     schema: roomFormSchema,
     lists: SHARED_LISTS,
     send: async (values) => {
-      if (room) await update(values, room);
+      if (room) await orGone('ห้อง', () => update(values, room), onGone);
       else await create(values);
       onSaved(room ? `บันทึกห้อง ${values.number} แล้ว` : `เพิ่มห้อง ${values.number} แล้ว`);
     },

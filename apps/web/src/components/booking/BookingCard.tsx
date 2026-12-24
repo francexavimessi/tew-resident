@@ -5,9 +5,12 @@ import { formatThaiDate, formatThaiDateTime } from '@tew-resident/shared/dates';
 import { formatBaht } from '@tew-resident/shared/money';
 import { type BookerBooking, bookerBookingSchema } from '@tew-resident/shared/schemas/booker';
 
+import Link from 'next/link';
+
 import { CancelDialog } from '@/components/booker/CancelDialog';
 import { contactFact, EndNote, ItemFacts } from '@/components/booker/ItemFacts';
 import { ItemStatusBadge } from '@/components/booker/ItemStatusBadge';
+import { buttonVariants } from '@/components/ui/button';
 import { waitText } from '@/lib/wait-text';
 
 import { HoldCountdown } from './HoldCountdown';
@@ -28,6 +31,9 @@ const NEXT: Partial<Record<BookerBooking['status'], string>> = {
   APPROVED: 'หอพักอนุมัติแล้ว และจะติดต่อคุณเรื่องสัญญาและวันเข้าอยู่',
   EXPIRED: 'หอพักไม่ได้อนุมัติภายในเวลาที่กันห้องไว้ ห้องจึงเปิดให้จองอีกครั้ง จองใหม่ได้เลย',
 };
+
+/** Over without a room: the way to another one. */
+const CAN_START_AGAIN: readonly BookerBooking['status'][] = ['REJECTED', 'CANCELLED', 'EXPIRED'];
 
 /** One booking of the booker (AC-12): status, hold, slip, cancelling. */
 export function BookingCard({ booking, serverNow, onChanged, onStale }: BookingCardProps) {
@@ -83,6 +89,14 @@ export function BookingCard({ booking, serverNow, onChanged, onStale }: BookingC
             </ul>
           </CancelDialog>
         </>
+      ) : null}
+      {CAN_START_AGAIN.includes(status) ? (
+        <Link
+          href="/rooms?available=1"
+          className={`${buttonVariants({ variant: 'secondary' })} w-full`}
+        >
+          ดูห้องว่าง
+        </Link>
       ) : null}
     </article>
   );

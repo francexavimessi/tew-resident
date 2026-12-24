@@ -79,7 +79,7 @@ function EmailForm({
   return (
     <form {...form.props} className="space-y-4">
       <p className="text-ink">กรอกอีเมลที่ใช้จองห้องหรือนัดดูห้อง ถ้ามีรายการ เราจะส่งรหัส 6 หลักไปให้ที่อีเมลนั้น</p>
-      <FormError error={form.error} isLogin />
+      <FormError error={form.error} isLogin contact={contact} />
       {form.error?.code === 'CAPTCHA_UNAVAILABLE' ? <ContactButtons {...contact} /> : null}
       <EmailField name="email" label="อีเมล" autoComplete="email" error={form.errors.email} />
       <TurnstileWidget captcha={captcha} contact={contact} />

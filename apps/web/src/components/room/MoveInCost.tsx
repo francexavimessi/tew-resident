@@ -21,7 +21,10 @@ export function MoveInCost({ cost, className }: MoveInCostProps) {
       <tbody>
         {cost.items.map((item, index) => (
           <tr key={`${index}-${item.label}`}>
-            <th scope="row" className="py-1 pr-3 text-left font-normal text-ink-muted">
+            <th
+              scope="row"
+              className="py-1 pr-3 text-left font-normal wrap-anywhere text-ink-muted"
+            >
               {item.label}
             </th>
             <td className="py-1 text-right whitespace-nowrap text-ink">
@@ -32,7 +35,7 @@ export function MoveInCost({ cost, className }: MoveInCostProps) {
       </tbody>
       <tfoot>
         <tr className="border-t border-line">
-          <th scope="row" className="pt-2 text-left font-semibold text-ink">
+          <th scope="row" className="pt-2 pr-3 text-left font-semibold wrap-anywhere text-ink">
             รวม
           </th>
           <td className="pt-2 text-right font-heading text-lg font-bold whitespace-nowrap text-ink">

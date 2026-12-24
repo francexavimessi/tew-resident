@@ -44,7 +44,7 @@ export function DirectVisitForm(props: DirectVisitFormProps) {
   if (error) {
     return (
       <div className="space-y-2">
-        <FormError error={error} isLogin />
+        <FormError error={error} isLogin contact={props.contact} />
         <Button type="button" variant="secondary" onClick={() => void reload()}>
           ลองใหม่
         </Button>
@@ -116,7 +116,7 @@ function Form({
 
   return (
     <form {...form.props} onChange={keepTexts} className="space-y-5">
-      <FormError error={form.error} isLogin />
+      <FormError error={form.error} isLogin contact={contact} />
       {form.error?.code === SESSION_ENDED ? (
         <a
           href="/visit"

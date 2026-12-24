@@ -16,6 +16,7 @@ import { EmptyState } from '@/components/states/EmptyState';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { TipBox } from '@/components/ui/TipBox';
 import { ROOM_TYPES_PAGE } from '@/lib/admin-pages';
+import { useRefreshOnReturn } from '@/lib/use-refresh-on-return';
 import { cn } from '@/lib/utils';
 
 import { AdminDialog, AdminDialogTitle } from './AdminDialog';
@@ -59,6 +60,12 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
   /** A change was made: what had the focus may be gone from the new plan. */
   const hasChanged = useRef(false);
 
+  // A refresh that fails would lose the choice.
+  useRefreshOnReturn(chosenIds.size === 0);
+
+  /** To be read again when the dialog closes. */
+  const isOld = useRef(false);
+
   const { floors } = plan;
   const rooms = floors.flatMap((floor) => floor.rooms);
   // Rooms that are gone are not chosen any more, whoever removed them.
@@ -100,7 +107,8 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
   function close() {
     setOpen(null);
     // The removal may have found that rooms are gone.
-    if (open?.step === 'remove') router.refresh();
+    if (open?.step === 'remove' || isOld.current) router.refresh();
+    isOld.current = false;
   }
 
   const addFloor = (
@@ -289,6 +297,9 @@ export function AdminFloorPlan({ plan, catalog }: AdminFloorPlanProps) {
             goTo={setOpen}
             onDone={(result) => done(open, result)}
             onStale={() => router.refresh()}
+            onGone={() => {
+              isOld.current = true;
+            }}
             onNotice={(message, isProblem) => setNotice({ message, isProblem })}
             onClose={close}
           />
@@ -329,6 +340,7 @@ function Step({
   goTo,
   onDone,
   onStale,
+  onGone,
   onNotice,
   onClose,
 }: {
@@ -338,6 +350,7 @@ function Step({
   goTo: (next: Open) => void;
   onDone: (message: string) => void;
   onStale: () => void;
+  onGone: () => void;
   onNotice: (message: string, isProblem: boolean) => void;
   onClose: () => void;
 }) {
@@ -374,6 +387,7 @@ function Step({
         catalog={catalog}
         onDone={onDone}
         onStale={onStale}
+        onGone={onGone}
         onNotice={onNotice}
         onRemove={() => goTo({ step: 'remove', target: { kind: 'rooms', ids: [room.id] } })}
       />
@@ -382,7 +396,8 @@ function Step({
 
   const floor = items.find(({ id }) => id === open.floorId);
   if (!floor) return gone;
-  if (open.step === 'editFloor') return <FloorForm floor={floor} onSaved={onDone} />;
+  if (open.step === 'editFloor')
+    return <FloorForm floor={floor} onSaved={onDone} onGone={onGone} />;
   const { id: floorId, label } = floor;
   return (
     <div className="space-y-4">

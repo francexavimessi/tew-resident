@@ -53,7 +53,7 @@ export function NotificationBell() {
   }
 
   return (
-    <div ref={root} {...rootProps} className="relative">
+    <div ref={root} {...rootProps} className="sm:relative">
       <button
         ref={button}
         type="button"
@@ -80,7 +80,7 @@ export function NotificationBell() {
         <section
           id={panelId}
           aria-label="การแจ้งเตือนล่าสุด"
-          className="fixed inset-x-2 top-16 z-40 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-2 shadow-[0_6px_24px_rgb(23_37_61/0.14)] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-1 sm:w-96"
+          className="absolute inset-x-2 top-full z-40 mt-1 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-2 shadow-[0_6px_24px_rgb(23_37_61/0.14)] sm:inset-x-auto sm:right-0 sm:w-96"
         >
           {list === null ? (
             <div role="status" className="space-y-2 p-2">

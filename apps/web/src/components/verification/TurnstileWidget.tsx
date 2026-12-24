@@ -42,7 +42,8 @@ const SLOW_AFTER_MS = 10_000;
 
 /**
  * Cloudflare Turnstile for one form (AC-50). Pass the result to TurnstileWidget, and keep the
- * submit button disabled while `token` is null. An expired token (5 minutes) is replaced by itself.
+ * submit button disabled while `token` is null. An expired token (5 minutes) is replaced by itself,
+ * and a check that the network interrupted starts anew when it is back (AC-57).
  */
 export function useTurnstile(siteKey: string, action: TurnstileAction): Captcha {
   const [container, attach] = useState<HTMLElement | null>(null);
@@ -97,6 +98,14 @@ export function useTurnstile(siteKey: string, action: TurnstileAction): Captcha 
     setState(CHECKING);
     setAttempt((count) => count + 1);
   }, []);
+
+  // Without a network Turnstile waits for a long time before it tries again, or gives up.
+  const { status } = state;
+  useEffect(() => {
+    if (status === 'passed' || status === 'unsupported') return;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [status, retry]);
   return { ...state, reset, retry, attach };
 }
 

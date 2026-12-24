@@ -19,6 +19,7 @@ import { sendOnce } from '@/lib/api/send-once';
 import { AdminDialogTitle } from './AdminDialog';
 import { AmenityPicker } from './AmenityPicker';
 import { changedFields } from './changed-fields';
+import { orGone } from './or-gone';
 
 const { name, code, description, tourUrl, amenityIds } = newRoomTypeSchema.shape;
 const formSchema = z.object({ name, code, description, tourUrl, amenityIds });
@@ -57,15 +58,17 @@ export interface RoomTypeFormProps {
   /** Every amenity of the dorm; can be empty. */
   amenities: readonly Amenity[];
   onSaved: (message: string) => void;
+  /** It turned out that somebody else has deleted it. */
+  onGone?: (() => void) | undefined;
 }
 
 /** Adds or changes a room type (AC-30). Goes inside an AdminDialog. */
-export function RoomTypeForm({ roomType, amenities, onSaved }: RoomTypeFormProps) {
+export function RoomTypeForm({ roomType, amenities, onSaved, onGone }: RoomTypeFormProps) {
   const form = useApiForm({
     schema: formSchema,
     lists: ['amenityIds'],
     send: async (values) => {
-      if (roomType) await update(values, roomType);
+      if (roomType) await orGone('ประเภท', () => update(values, roomType), onGone);
       else await create(values);
       onSaved(roomType ? `บันทึกประเภท ${values.name} แล้ว` : `เพิ่มประเภท ${values.name} แล้ว`);
     },

@@ -1,11 +1,16 @@
 'use client';
 
+import { formatBaht } from '@tew-resident/shared/money';
 import type { Confirmation } from '@tew-resident/shared/schemas/verification';
 import { SearchX } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 
 import { ContactButtons } from '@/components/contact/ContactButtons';
+import { roomHref } from '@/components/floor-plan/PublicRoomLink';
+import { RoomStatusBadge } from '@/components/room/RoomStatusBadge';
+import { buttonVariants } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { FlowStep } from '@/components/verification/FlowStep';
 import type { ElsewhereOutcome } from '@/components/verification/use-verification-status';
@@ -17,11 +22,14 @@ import { usePendingRequest } from '@/lib/pending-request';
 
 import { AlternativeRooms } from './AlternativeRooms';
 import type { RoomToBook } from './booking-form';
-import { BookingResult, ConfirmedElsewhere } from './BookingResult';
+import { BookingResult, type BookingResultProps, ConfirmedElsewhere } from './BookingResult';
 import { GuestBookingForm } from './GuestBookingForm';
 
+/** The room as the top of the page shows it. */
+export type BookedRoom = RoomToBook & Pick<PublicRoomCard, 'typeName' | 'rentSatang' | 'status'>;
+
 export interface BookingFlowProps {
-  room: RoomToBook;
+  room: BookedRoom;
   isAvailable: boolean;
   requiresSlip: boolean;
   siteKey: string;
@@ -44,13 +52,44 @@ type Result =
  * a phone that closed the page while the email was read, comes back to the same step
  * (lib/pending-request.ts), also when the room is no longer free: it may be held for this request.
  */
-export function BookingFlow({
+export function BookingFlow({ room, ...props }: BookingFlowProps) {
+  // Chosen on this page after `room` was taken.
+  const [other, setOther] = useState<BookedRoom | null>(null);
+  const { number, typeName, rentSatang, status } = other ?? room;
+  return (
+    <>
+      <h1 className="text-2xl font-semibold text-ink">{`จองห้อง ${number}`}</h1>
+      <p className="mt-1 mb-4 flex flex-wrap items-center gap-2 text-ink-muted">
+        {typeName} · {formatBaht(rentSatang)}/เดือน
+        <RoomStatusBadge status={status} />
+      </p>
+      <Steps
+        {...props}
+        room={room}
+        onChoose={setOther}
+        onAnswer={(outcome) => {
+          // `room` is read again from the server; nobody reads the other one.
+          if (outcome === 'BOOKING_CREATED' || outcome === 'ROOM_NOT_AVAILABLE') {
+            setOther((shown) => shown && { ...shown, status: 'RESERVED' });
+          }
+        }}
+      />
+      <Link href={roomHref(number)} className={`${buttonVariants({ variant: 'ghost' })} mt-4`}>
+        {`กลับไปที่ห้อง ${number}`}
+      </Link>
+    </>
+  );
+}
+
+function Steps({
   room,
   isAvailable,
   summary,
   unavailable,
+  onChoose,
+  onAnswer,
   ...shared
-}: BookingFlowProps) {
+}: BookingFlowProps & Pick<BookingResultProps, 'onChoose' | 'onAnswer'>) {
   const router = useRouter();
   const [pending, setPending] = usePendingRequest('booking', room.number);
   const [result, setResult] = useState<Result | null>(null);
@@ -73,6 +112,8 @@ export function BookingFlow({
             requiresSlip={requiresSlip}
             moveIn={moveIn}
             contact={contact}
+            onChoose={onChoose}
+            onAnswer={onAnswer}
           />
         ) : null}
         {result.kind === 'elsewhere' ? (

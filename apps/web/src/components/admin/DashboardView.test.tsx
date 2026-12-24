@@ -1,9 +1,12 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { makeCounts, makeDashboard } from '@/test/admin-fixtures';
+import { refresh } from '@/test/fake-navigation';
 
 import { DashboardView } from './DashboardView';
+
+vi.mock('next/navigation', () => import('@/test/fake-navigation'));
 
 const card = (label: string) => screen.getByRole('group', { name: label });
 
@@ -56,5 +59,21 @@ describe('DashboardView (AC-25)', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /ไปที่หน้าห้อง/ })).toHaveAttribute('href', '/admin/rooms');
     expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it.each([true, false])('is read again when the admin comes back (rooms: %s)', (hasRooms) => {
+    refresh.mockReset();
+    const { floors, ...dashboard } = makeDashboard();
+    render(
+      <DashboardView
+        dashboard={
+          hasRooms
+            ? { ...dashboard, floors }
+            : { ...dashboard, floors: [], rooms: { ...dashboard.rooms, total: 0 } }
+        }
+      />,
+    );
+    fireEvent(document, new Event('visibilitychange'));
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });

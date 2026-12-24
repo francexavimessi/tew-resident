@@ -106,7 +106,7 @@ export function HeroImagesManager() {
                 {index === 0 ? <p className="font-semibold text-ink">รูปใหญ่ในหน้าแรก</p> : null}
                 <p className="break-words text-ink-muted">{image.altText}</p>
               </div>
-              <div className="ml-auto flex shrink-0 items-center">
+              <div className="ml-auto flex items-center max-sm:flex-wrap">
                 {moveButtons}
                 <Button
                   type="button"

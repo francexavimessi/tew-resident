@@ -230,8 +230,8 @@ export function BookingDetailSheet({ id, onDone, onChanged }: BookingDetailSheet
   const visitPath = booking.visitId && notificationPath(`/admin/visits?id=${booking.visitId}`);
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <AdminDialogTitle>{`การจองห้อง ${roomNumber}`}</AdminDialogTitle>
+      <AdminDialogTitle>{`การจองห้อง ${roomNumber}`}</AdminDialogTitle>
+      <div className="-mt-3 space-y-1">
         <ItemStatusBadge status={status} />
       </div>
       <ResultBar {...notice} onDismiss={() => setNotice(NO_NOTICE)} />

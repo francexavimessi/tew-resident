@@ -140,7 +140,7 @@ export function CatalogEditor<Item extends CatalogItem, Values extends object>({
               <div className="flex flex-wrap items-center gap-2 p-2 sm:flex-nowrap">
                 {handle}
                 <div className="min-w-0 flex-1 basis-32 break-words text-ink">{summary(item)}</div>
-                <div className="ml-auto flex shrink-0 items-center">
+                <div className="ml-auto flex items-center max-sm:flex-wrap">
                   {moveButtons}
                   <Button
                     type="button"

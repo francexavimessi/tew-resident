@@ -67,6 +67,13 @@ export function RoomTypeList({ roomTypes, amenities }: RoomTypeListProps) {
     hasChanged.current = true;
     router.refresh();
   }
+  /** To be read again when the dialog closes. */
+  const isOld = useRef(false);
+  function close() {
+    setOpen(null);
+    if (isOld.current) refresh();
+    isOld.current = false;
+  }
   function done(step: Open, message: string) {
     // Not another dialog that was opened while the answer was on its way.
     setOpen((current) => (current === step ? null : current));
@@ -147,7 +154,7 @@ export function RoomTypeList({ roomTypes, amenities }: RoomTypeListProps) {
               <div className="flex flex-wrap items-center gap-2 p-2 sm:flex-nowrap">
                 {handle}
                 <TypeSummary type={type} />
-                <div className="ml-auto flex shrink-0 items-center">
+                <div className="ml-auto flex items-center max-sm:flex-wrap">
                   {moveButtons}
                   <Button
                     type="button"
@@ -172,7 +179,7 @@ export function RoomTypeList({ roomTypes, amenities }: RoomTypeListProps) {
         <ResultBar {...notice} onDismiss={() => setNotice(NO_NOTICE)} />
       </div>
 
-      <AdminDialog isOpen={open !== null} onClose={() => setOpen(null)}>
+      <AdminDialog isOpen={open !== null} onClose={close}>
         {open ? (
           <Step
             open={open}
@@ -183,7 +190,10 @@ export function RoomTypeList({ roomTypes, amenities }: RoomTypeListProps) {
             onTypes={setTypes}
             onChanged={refresh}
             onNotice={(message, isProblem) => setNotice({ message, isProblem })}
-            onClose={() => setOpen(null)}
+            onGone={() => {
+              isOld.current = true;
+            }}
+            onClose={close}
           />
         ) : null}
       </AdminDialog>
@@ -230,6 +240,7 @@ function Step({
   onTypes,
   onChanged,
   onNotice,
+  onGone,
   onClose,
 }: {
   open: Open;
@@ -240,6 +251,7 @@ function Step({
   onTypes: (types: readonly RoomType[]) => void;
   onChanged: () => void;
   onNotice: (message: string, isProblem: boolean) => void;
+  onGone: () => void;
   onClose: () => void;
 }) {
   if (open.step === 'new') return <RoomTypeForm amenities={amenities} onSaved={onDone} />;
@@ -257,7 +269,9 @@ function Step({
   const { id, name } = type;
   switch (open.step) {
     case 'edit':
-      return <RoomTypeForm roomType={type} amenities={amenities} onSaved={onDone} />;
+      return (
+        <RoomTypeForm roomType={type} amenities={amenities} onSaved={onDone} onGone={onGone} />
+      );
     case 'photos':
       return (
         <PhotoManager
@@ -328,8 +342,8 @@ function TypeActions({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <AdminDialogTitle>{name}</AdminDialogTitle>
+      <AdminDialogTitle>{name}</AdminDialogTitle>
+      <div className="-mt-3 space-y-1">
         <p className="text-sm text-ink-muted">
           {archived ? 'เลิกใช้แล้ว · ' : ''}
           {roomCount} ห้องใช้ประเภทนี้

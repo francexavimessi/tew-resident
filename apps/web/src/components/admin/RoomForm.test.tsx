@@ -35,6 +35,7 @@ const floors = [
   { id: uuid(3), number: 3, label: 'ชั้น 3' },
 ];
 const onSaved = vi.fn();
+const onGone = vi.fn();
 function open(room?: AdminRoom) {
   render(
     <AdminDialog isOpen onClose={() => undefined}>
@@ -44,6 +45,7 @@ function open(room?: AdminRoom) {
         catalog={makeCatalog()}
         room={room}
         onSaved={onSaved}
+        onGone={onGone}
       />
     </AdminDialog>,
   );
@@ -66,6 +68,7 @@ async function fillNew(roomNumber = '305') {
 
 beforeEach(() => {
   onSaved.mockReset();
+  onGone.mockReset();
   apiRequest.mockReset().mockResolvedValue(makeRoomRecord());
 });
 
@@ -209,4 +212,16 @@ describe('an existing room', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(apiRequest.mock.calls.map(([method]) => method)).toEqual(['PATCH', 'GET']);
   });
+});
+
+it('says that the room was deleted meanwhile, and what to do', async () => {
+  apiRequest.mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'ไม่พบข้อมูลที่ต้องการ'));
+  open(makeRoomRecord());
+  await userEvent.type(rent(), '0');
+  await userEvent.click(save());
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('ห้องนี้ถูกลบไปแล้ว จึงไม่ได้บันทึก');
+  expect(alert).toHaveTextContent('เพิ่มใหม่ถ้ายังต้องการ');
+  expect(onGone).toHaveBeenCalledTimes(1);
+  expect(onSaved).not.toHaveBeenCalled();
 });

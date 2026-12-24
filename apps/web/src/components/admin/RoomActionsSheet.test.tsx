@@ -35,6 +35,7 @@ function open(room: Partial<AdminRoomCard> = {}, catalog = makeCatalog()) {
         onDone={onDone}
         onRemove={onRemove}
         onStale={onStale}
+        onGone={vi.fn()}
         onNotice={onNotice}
       />
     </AdminDialog>,

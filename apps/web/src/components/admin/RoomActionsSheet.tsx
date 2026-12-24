@@ -37,6 +37,8 @@ export interface RoomActionsSheetProps {
   onRemove: () => void;
   /** The server knows better than the plan: read it again. */
   onStale: () => void;
+  /** The same, but what the dialog says about it has to be read first. */
+  onGone: () => void;
   /** How an upload ended after the dialog was closed on it. */
   onNotice: (message: string, isProblem: boolean) => void;
 }
@@ -60,7 +62,7 @@ function holder({ tenantName, activeBookingStatus }: AdminRoomCard): string | nu
 
 /** Everything an admin can do with one room (AC-17). Goes inside an AdminDialog. */
 export function RoomActionsSheet(props: RoomActionsSheetProps) {
-  const { room, floorLabel, floors, catalog, onDone, onRemove, onStale, onNotice } = props;
+  const { room, floorLabel, floors, catalog, onDone, onRemove, onStale, onGone, onNotice } = props;
   /** `record`: the room as it is now; null while it is being read. */
   const [step, setStep] = useState<{ name: StepName; record: AdminRoom | null } | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -119,7 +121,15 @@ export function RoomActionsSheet(props: RoomActionsSheetProps) {
     );
   }
   if (step?.name === 'edit') {
-    return <RoomForm floors={floors} catalog={catalog} room={step.record} onSaved={onDone} />;
+    return (
+      <RoomForm
+        floors={floors}
+        catalog={catalog}
+        room={step.record}
+        onSaved={onDone}
+        onGone={onGone}
+      />
+    );
   }
   if (step?.name === 'photos') {
     const { id, number, sizeSqm, roomType, photos } = step.record;
@@ -142,8 +152,8 @@ export function RoomActionsSheet(props: RoomActionsSheetProps) {
   const who = holder(room);
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <AdminDialogTitle>{`ห้อง ${room.number}`}</AdminDialogTitle>
+      <AdminDialogTitle>{`ห้อง ${room.number}`}</AdminDialogTitle>
+      <div className="-mt-3 space-y-1">
         <RoomStatusBadge status={room.status} />
         <p className="text-sm text-ink-muted">
           {room.typeName} · {room.sizeSqm} ตร.ม. · {floorLabel} · {formatBaht(room.rentSatang)}/เดือน

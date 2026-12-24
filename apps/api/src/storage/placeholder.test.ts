@@ -25,6 +25,26 @@ const VERSION = {
 };
 
 describe('placeholderSvg', () => {
+  const linesOf = (name: string) =>
+    [
+      ...placeholderSvg(name, { width: 960, height: 720, logo: null }).matchAll(
+        />([^<>]+)<\/text>/g,
+      ),
+    ].map(([, line]) => line);
+
+  it('draws a long name in two lines, split between words, and a short one in one', () => {
+    expect(linesOf('หอพักฟ้าใส')).toEqual(['หอพักฟ้าใส']);
+    const long = 'หอพักสวัสดีมีสุข อพาร์ตเมนต์และห้องเช่ารายเดือน สาขามหาวิทยาลัยเชียงใหม่';
+    const lines = linesOf(long);
+    expect(lines).toHaveLength(2);
+    expect(lines.join('').replaceAll(' ', '')).toBe(long.replaceAll(' ', ''));
+  });
+
+  it('leaves out emoji, which one colour turns into a blot', () => {
+    expect(linesOf('หอพักฟ้าใส 🏠❤️')).toEqual(['หอพักฟ้าใส']);
+    expect(linesOf('🏠')).toEqual([]);
+  });
+
   it('writes the dorm name as text, escaped', () => {
     const svg = placeholderSvg('บ้าน <A> & "B"', { width: 960, height: 720, logo: null });
     expect(svg).toContain('บ้าน &lt;A&gt; &amp; &quot;B&quot;');

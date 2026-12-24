@@ -23,6 +23,7 @@ import { apiRequest } from '@/lib/api/client';
 import { sendOnce } from '@/lib/api/send-once';
 
 import { AdminDialogTitle } from './AdminDialog';
+import { orGone } from './or-gone';
 
 const { category, altText, caption } = newPhotoFieldsSchema.shape;
 const editSchema = z.object({ category, altText, caption });
@@ -52,21 +53,23 @@ export function PhotoEditDialog({
   const form = useApiForm({
     schema: editSchema,
     send: async (values) => {
-      const list = await sendOnce(
-        () =>
-          apiRequest('PATCH', `/api/admin/photos/${photo.id}`, {
-            body: values,
-            schema: adminPhotosSchema,
-          }),
-        async () => {
-          const now = await read();
-          const saved = now.find(({ id }) => id === photo.id);
-          const isSaved =
-            saved?.category === values.category &&
-            saved.altText === (values.altText ?? null) &&
-            saved.caption === (values.caption ?? null);
-          return isSaved ? now : undefined;
-        },
+      const list = await orGone('รูป', () =>
+        sendOnce(
+          () =>
+            apiRequest('PATCH', `/api/admin/photos/${photo.id}`, {
+              body: values,
+              schema: adminPhotosSchema,
+            }),
+          async () => {
+            const now = await read();
+            const saved = now.find(({ id }) => id === photo.id);
+            const isSaved =
+              saved?.category === values.category &&
+              saved.altText === (values.altText ?? null) &&
+              saved.caption === (values.caption ?? null);
+            return isSaved ? now : undefined;
+          },
+        ),
       );
       onSaved(list);
     },

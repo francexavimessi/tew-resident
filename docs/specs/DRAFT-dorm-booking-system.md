@@ -1430,7 +1430,8 @@ API
 
 | กลุ่ม | Route | Guest | Booker session | RESIDENT | อดีต RES. | ADMIN |
 |---|---|---|---|---|---|---|
-| Public | `/`, `/rooms`, `/rooms/[roomNumber]`, `/privacy`, `/sitemap.xml`, `/robots.txt`, `/forbidden` | 200 | 200 | 200 | 200 | 200 |
+| Public | `/`, `/rooms`, `/rooms/[roomNumber]`, `/privacy`, `/sitemap.xml`, `/robots.txt` | 200 | 200 | 200 | 200 | 200 |
+| Public | `/forbidden` | 403 | 403 | 403 | 403 | 403 |
 | ผู้จองไม่มีบัญชี | `/rooms/[roomNumber]/book`, `/visit`, `/verify`, `/my/bookings` | 200 ไม่ redirect | 200 | 200 เหมือน Guest | 200 เหมือน Guest | 200 เหมือน Guest |
 | หน้าบัญชีสาธารณะ | `/login`, `/forgot-password`, `/reset-password`, `/set-password` | 200 | 200 | 200 | 200 | 200 |
 | ไม่มีการสมัคร | `/register` | 404 | 404 | 404 | 404 | 404 |
@@ -1514,7 +1515,7 @@ API
 - Phase: P1 · Agent: qa-e2e · ครอบคลุม: AC-3, AC-42 · หน้า: `/rooms/[roomNumber]`, `/rooms/[roomNumber]/book` (placeholder ของ P1)
 - Precondition: ห้อง AVAILABLE ที่มีรูปห้อง แปลนห้อง tour URL และแท็ก; อย่างน้อย 1 ห้องของ RESERVED, OCCUPIED, MAINTENANCE
 - Steps: 1) เปิดห้อง AVAILABLE ที่ 360×740 และ 1440×900 2) ไล่ตรวจทุกส่วน 3) กด "จองห้องนี้" 4) เปิดห้องอีก 3 สถานะ 5) เปิด `/rooms/9999` และเลขห้องที่ archive (ตั้ง `archived_at` ใน DB)
-- Expected: มีรูป ขนาด ตร.ม. สิ่งอำนวยความสะดวกพร้อมไอคอน ค่าเช่า เงินประกัน สถานะ ป้ายจุดเด่น ค่าใช้จ่ายวันเข้าอยู่แบบแจกแจง + ยอดรวม (= ค่าเช่า + ประกัน + move-in fees) อัตราค่าน้ำ/ไฟ แผนผังห้อง ลิงก์วิดีโอ/360 (แท็บใหม่ `rel="noopener noreferrer"`) สถานที่ใกล้เคียงพร้อมระยะ ("350 ม." / "1.2 กม.") แถบสร้างความมั่นใจ 3 ข้อความตรงตัว และ sticky bar (จองห้องนี้ / โทร `tel:` / LINE) บนมือถือ; P1 ปุ่มจองไปที่ placeholder "เปิดจองออนไลน์เร็ว ๆ นี้" + ช่องทางติดต่อ ที่มี noindex; ห้องอีก 3 สถานะไม่มีปุ่มจองทั้งใน sticky bar และการ์ดด้านข้าง; ห้องที่ไม่มีหรือ archive → หน้า 404 ภาษาไทย
+- Expected: มีรูป ขนาด ตร.ม. สิ่งอำนวยความสะดวกพร้อมไอคอน ค่าเช่า เงินประกัน สถานะ ป้ายจุดเด่น ค่าใช้จ่ายวันเข้าอยู่แบบแจกแจง + ยอดรวม (= ค่าเช่า + ประกัน + move-in fees) อัตราค่าน้ำ/ไฟ แผนผังห้อง ลิงก์วิดีโอ/360 (แท็บใหม่ `rel="noopener noreferrer"`) สถานที่ใกล้เคียงพร้อมระยะ ("350 ม." / "1.2 กม.") แถบสร้างความมั่นใจ 3 ข้อความตรงตัว และ sticky bar (จองห้องนี้ / โทร `tel:` / LINE) บนมือถือ; P1 ปุ่มจองไปที่ placeholder "เปิดจองออนไลน์เร็ว ๆ นี้" + ช่องทางติดต่อ ที่มี noindex (ตั้งแต่ P2 เปิดฟอร์มจองจริงตาม QA-REG-01); ห้องอีก 3 สถานะไม่มีปุ่มจองทั้งใน sticky bar และการ์ดด้านข้าง; ห้องที่ไม่มีหรือ archive → หน้า 404 ภาษาไทย
 - ต้องใช้: DB
 
 **QA-P1-PUB-05 — Contract ของ site และ room detail API**
@@ -1854,7 +1855,7 @@ API
 **QA-P2-ABK-02 — API การจองของ admin**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-13, AC-14, AC-47, AC-49, AC-53, R3 · endpoint: `GET /api/admin/bookings?status=&source=`, `GET /api/admin/bookings/:id`, `POST /api/admin/bookings`, `POST /api/admin/bookings/:id/approve`, `POST /api/admin/bookings/:id/reject`, `POST /api/admin/bookings/:id/cancel` · ต้องใช้: ADMIN, DB, worker, SMTP
 - Steps: 1) list ด้วย `page`, `pageSize` 100 และ 101, กรอง `status` และ `source` 2) detail ของการจองที่มีประวัติ 3) approve PENDING; approve ซ้ำ; approve รายการที่ตั้ง `hold_expires_at` เป็นอดีต 4) reject ไม่มีเหตุผล / มีเหตุผล; cancel APPROVED ไม่มีเหตุผล / มีเหตุผล; reject รายการ CANCELLED 5) สร้างแทนลูกค้า: ไม่มีอีเมล, ห้องไม่ว่าง, อีเมลที่มีการจอง active, ผู้ติดต่อที่ถูกบล็อกโดยไม่มีและมี `confirmBlocked`, ข้อมูลถูก 6) ดู `audit_logs`, `outbox_events` และ `manage_tokens` หลังแต่ละขั้น
-- Expected: (1) pagination ถูก, 101 → 400; (2) มี `history` ต่ออีเมลและต่อเบอร์, สถานะบล็อก และสถานะอีเมลล่าสุดถึงผู้จอง; (3) → APPROVED + `BOOKING_APPROVED`; ซ้ำ → 409 `INVALID_TRANSITION`; hold หมด → 409 `HOLD_EXPIRED`; (4) ไม่มีเหตุผล → 400; มี → REJECTED/CANCELLED + event พร้อมเหตุผล, ห้อง AVAILABLE ใน view; สถานะสุดท้ายแล้ว → 409; (5) ไม่มีอีเมล → 400 (G19), ห้องไม่ว่าง → 409 `ROOM_NOT_AVAILABLE`, active อยู่แล้ว → 409 `ACTIVE_BOOKING_EXISTS`, ถูกบล็อกไม่มี `confirmBlocked` → 409 `CONTACT_BLOCKED` มี → 201; ถูก → PENDING ทันที `source=ADMIN` `created_by_admin_id` = admin และผู้จองได้อีเมลพร้อมลิงก์จัดการ; (6) audit ทุก action มี admin id และไม่มี PII ใน `data`; manage token ถูก revoke เมื่อสถานะสุดท้าย
+- Expected: (1) pagination ถูก, 101 → 400; (2) มี `history` ต่ออีเมลและต่อเบอร์, สถานะบล็อก และสถานะอีเมลล่าสุดถึงผู้จอง; (3) → APPROVED + `BOOKING_APPROVED`; ซ้ำ → 409 `INVALID_TRANSITION`; hold หมด → 409 `HOLD_EXPIRED`; (4) ไม่มีเหตุผล → 400; มี → REJECTED/CANCELLED + event พร้อมเหตุผล, ห้อง AVAILABLE ใน view; สถานะสุดท้ายแล้ว → 409 (reject รายการที่ hold หมดแต่ยัง PENDING ทำได้); (5) ไม่มีอีเมล → 400 (G19), ห้องไม่ว่าง → 409 `ROOM_NOT_AVAILABLE`, active อยู่แล้ว → 409 `ACTIVE_BOOKING_EXISTS`, ถูกบล็อกไม่มี `confirmBlocked` → 409 `CONTACT_BLOCKED` มี → 201; ถูก → PENDING ทันที `source=ADMIN` `created_by_admin_id` = admin และผู้จองได้อีเมลพร้อมลิงก์จัดการ; (6) audit ทุก action มี admin id และไม่มี PII ใน `data`; manage token ถูก revoke เมื่อสถานะสุดท้าย
 
 **QA-P2-ABK-03 — สร้างการจองแทนลูกค้าจากหลังบ้าน**
 - Phase: P2 · Agent: qa-e2e · ครอบคลุม: AC-49, AC-10, AC-11 · หน้า: `/admin/bookings`, `/rooms`, `/my/bookings` · ต้องใช้: worker, SMTP, ADMIN
@@ -1869,7 +1870,7 @@ API
 **QA-P2-ABK-05 — API blocklist และประวัติผู้ติดต่อ**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-53, R8, R16 · endpoint: `GET /api/admin/blocklist`, `POST /api/admin/blocklist`, `POST /api/admin/blocklist/:id/unblock`, `GET /api/admin/bookings/:id`, `GET /api/admin/visits/:id`, `POST /api/public/verifications/:id/confirm` · ต้องใช้: ADMIN, DB, worker, SMTP, Turnstile
 - Steps: บล็อกอีเมลตัวพิมพ์ใหญ่และเบอร์แบบมีขีด; บล็อกค่าเดิมซ้ำขณะยังไม่ปลด; บล็อกโดยไม่มีเหตุผล; ยืนยันคำขอจองและนัดของผู้ติดต่อที่ถูกบล็อก; unblock ไม่มีเหตุผล / มีเหตุผล; บล็อกใหม่หลังปลด; เทียบ `history` ใน detail ของการจองและนัดกับการนับด้วย SQL
-- Expected: เก็บค่าแบบ normalize; ซ้ำขณะ active → 409; ไม่มีเหตุผล → 400; confirm → outcome `CONTACT_BLOCKED` ไม่มีแถวการจอง/นัดใหม่ และไม่ได้ booker session; unblock ต้องมีเหตุผล; บล็อกใหม่ได้และประวัติ block/unblock ครบทุกแถว; `history` ตรงกับ SQL ทั้งต่ออีเมลและต่อเบอร์; audit ทุก action
+- Expected: เก็บค่าแบบ normalize; ซ้ำขณะ active → 409 `INVALID_TRANSITION`; ไม่มีเหตุผล → 400; confirm → outcome `CONTACT_BLOCKED` ไม่มีแถวการจอง/นัดใหม่ และไม่ได้ booker session; unblock ต้องมีเหตุผล; บล็อกใหม่ได้และประวัติ block/unblock ครบทุกแถว; `history` ตรงกับ SQL ทั้งต่ออีเมลและต่อเบอร์; audit ทุก action
 
 #### P2 — นัดดูห้อง
 
@@ -1975,8 +1976,8 @@ Precondition ร่วม: เปิดรับนัด (`visits_enabled = tru
 
 **QA-P2-ROOM-08 — Upload API: ชนิด ขนาด path และจำนวน**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-22, AC-40, R6, R13 · endpoint: `POST /api/admin/rooms/:id/photos`, `POST /api/admin/room-types/:id/photos`, `PUT /api/admin/rooms/:id/photos/order`, `PUT /api/admin/room-types/:id/photos/order`, `PATCH /api/admin/photos/:photoId`, `DELETE /api/admin/photos/:photoId`, `PUT /api/admin/room-types/:id/floor-plan`, `DELETE /api/admin/room-types/:id/floor-plan` · ต้องใช้: ADMIN, DB
-- Steps: JPG, PNG, WebP; GIF, SVG, HEIC, PDF; exe→.jpg, HTML→.jpg และ PNG ที่ส่ง `Content-Type: image/gif`; 5,242,880 และ 5,242,881 bytes; 7 MB ผ่าน Caddy; 2 ไฟล์ใน request เดียว; filename `../../etc/passwd.jpg`; รูปที่ 21 ของห้อง; order ที่มี photoId ของห้องอื่น; ตั้ง cover รูป B ขณะ A เป็น cover; PATCH category ผิด; DELETE รูปแล้ว `ls` volume และขอ `/media/<id>/w480`; เปลี่ยนและลบแปลนห้อง
-- Expected: รูป 3 ชนิด → 201; ชนิดอื่นและนามสกุลปลอม → 415 `UNSUPPORTED_FILE_TYPE` (ตัดสินจาก magic bytes ไม่ใช่นามสกุลหรือ MIME); 5,242,880 → ผ่าน, +1 byte → 413 `FILE_TOO_LARGE`; 7 MB → 413 จาก Caddy; หลายไฟล์ → 400; storage key เป็น uuid และไม่มีไฟล์นอก `/data/uploads`; รูปที่ 21 → 4xx ข้อความไทย; order ผิด → 400 หรือ 404; cover มีได้ 1 รูป; ลบแล้วไม่เหลือ variant ใดและ `/media` → 404; volume มีเฉพาะ variant ไม่มีต้นฉบับ
+- Steps: JPG, PNG, WebP; GIF, SVG, HEIC, PDF; exe→.jpg, HTML→.jpg และ PNG จริงที่ส่ง `Content-Type: image/gif` (รับ เพราะตัดสินจาก magic bytes); 5,242,880 และ 5,242,881 bytes; 7 MB ผ่าน Caddy; 2 ไฟล์ใน request เดียว; filename `../../etc/passwd.jpg`; รูปที่ 21 ของห้อง; order ที่มี photoId ของห้องอื่น; ตั้ง cover รูป B ขณะ A เป็น cover; PATCH category ผิด; DELETE รูปแล้ว `ls` volume และขอ `/media/<id>/w480`; เปลี่ยนและลบแปลนห้อง
+- Expected: รูป 3 ชนิด → 201; ชนิดอื่นและนามสกุลปลอม → 415 `UNSUPPORTED_FILE_TYPE` (ตัดสินจาก magic bytes ไม่ใช่นามสกุลหรือ MIME); 5,242,880 → ผ่าน, +1 byte → 413 `FILE_TOO_LARGE`; 7 MB → 413 จาก Caddy; หลายไฟล์ → 400; storage key เป็น uuid และไม่มีไฟล์นอก `/data/uploads`; รูปที่ 21 → 4xx ข้อความไทย; order ที่รายการไม่ตรง → 409 `LIST_CHANGED`, id ซ้ำ → 400; cover มีได้ 1 รูป; ลบแล้วไม่เหลือ variant ใดและ `/media` → 404; volume มีเฉพาะ variant ไม่มีต้นฉบับ
 
 **QA-P2-ROOM-09 — EXIF/GPS ถูกลบทุกช่องทางอัปโหลดรูป public**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-40, R13, R2 · endpoint: `POST /api/admin/rooms/:id/photos`, `POST /api/admin/room-types/:id/photos`, `POST /api/admin/settings/hero-images`, `POST /api/admin/settings/logo`, `GET /media/:fileId/:size` · ต้องใช้: ADMIN
@@ -2026,13 +2027,13 @@ Event ทั้งหมดในกลุ่มนี้เกิดจาก a
 
 **QA-P2-NOTI-02 — API แจ้งเตือนและอีเมล admin ไม่มี PII**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-32, R2, R11 · endpoint: `GET /api/admin/notifications`, `GET /api/admin/notifications/unread-count`, `POST /api/admin/notifications/:id/read`, `POST /api/admin/notifications/read-all` · ต้องใช้: worker, SMTP, Turnstile, DB, ADMIN
-- Precondition: ADMIN 2 บัญชี (A, B); การจองที่มีชื่อ/เบอร์/อีเมล sentinel
+- Precondition: ADMIN 2 บัญชี (A, B); ตั้งอีเมลรับแจ้งเตือนใน settings แล้ว (ถ้าว่าง อีเมล admin เป็น `SKIPPED`); การจองที่มีชื่อ/เบอร์/อีเมล sentinel
 - Steps: สร้าง event จากการจอง sentinel; ดู unread-count ของ A และ B; A อ่าน 1 รายการแล้ว read-all; ดู `outbox_events`, `notification_deliveries`, `notifications`; อ่าน MIME ทุกส่วนของอีเมล admin ผ่าน API ของ Mailpit
 - Expected: A และ B ได้แจ้งเตือนของตัวเองคนละแถว และ A อ่านไม่กระทบ B; delivery `SENT` ทั้ง in-app และ email; outbox เก็บเฉพาะ id; อีเมล admin มีแค่ประเภทเหตุการณ์ เลขห้อง วันเวลา และลิงก์ ไม่มีชื่อ เบอร์ อีเมลผู้จอง หรือไฟล์แนบ; `From` = `MAIL_FROM` และภาษาไทยอ่านได้ (UTF-8)
 
 **QA-P2-NOTI-03 — Action ไม่ล้มเมื่อ SMTP ล่ม ไม่มี SMTP หรือ worker หยุด**
 - Phase: P2 · Agent: qa-api · ครอบคลุม: AC-32, AC-47, R11, R14, R4 · endpoint: `POST /api/public/booking-requests`, `POST /api/public/verifications/:id/confirm`, `POST /api/admin/bookings/:id/approve`, `POST /api/admin/settings/test-email`, `GET /api/health` · ต้องใช้: worker, worker-stop, SMTP, SMTP-stop, Turnstile, DB, ADMIN
-- Steps: 1) `docker compose stop mailpit` (ยังตั้ง `SMTP_URL`) แล้วผู้จองส่งคำขอจอง และ admin อนุมัติการจองอื่น 2) เร่ง retry ด้วยการตั้ง `next_attempt_at = now()` จนครบ 5 ครั้ง 3) start mailpit แล้วขอรหัสใหม่และยืนยัน 4) ลบ `SMTP_URL` (dev) แล้ว restart api/worker; ทำ action และเรียก test-email 5) `docker compose stop worker`; ส่งคำขอจอง; รอ 5 นาทีหรือเลื่อน heartbeat; start worker 6) `--scale worker=2` แล้วทำ 10 action
+- Steps: 1) `docker compose stop mailpit` (ยังตั้ง `SMTP_URL`) แล้วผู้จองส่งคำขอจอง และ admin อนุมัติการจองอื่น 2) เร่ง retry ด้วยการตั้ง `next_attempt_at = now()` จนครบ 6 ครั้ง (ครั้งแรก + retry 5) 3) start mailpit แล้วขอรหัสใหม่และยืนยัน 4) ลบ `SMTP_URL` ด้วย `NODE_ENV=development` (production ไม่ยอมเริ่ม) แล้ว restart api/worker; ทำ action และเรียก test-email 5) `docker compose stop worker`; ส่งคำขอจอง; รอ 5 นาทีหรือเลื่อน heartbeat; start worker 6) `--scale worker=2` แล้วทำ 10 action
 - Expected: (1) ทุก action ตอบสำเร็จในเวลาปกติ ไม่มี error ถึงผู้ใช้ และข้อมูลถูกบันทึก; (2) in-app `SENT`, email `attempts` เพิ่มตาม backoff แล้ว `FAILED` พร้อม log ระดับ warn ที่ไม่มี PII และหน้า admin แสดงป้าย "อีเมลส่งไม่สำเร็จ"; (3) อีเมลรหัสใหม่มาถึง และรหัสใช้ได้; (4) email `SKIPPED` และ test-email คืนผลล้มเหลวพร้อมข้อความที่ไม่มี credential; (5) คำขอจองตอบ 202 แต่ไม่มีอีเมลรหัสจนกว่า worker กลับมา, `/api/health` → 503 `stale` (uptime monitor ต้องจับได้ — R14) แล้วอีเมลออกครบครั้งเดียวหลัง start; (6) ไม่มี notification หรืออีเมลซ้ำ
 
 **QA-P2-NOTI-04 — ทดสอบส่งอีเมลจาก settings**

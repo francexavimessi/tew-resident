@@ -344,3 +344,30 @@ test('nothing of a contact is in an address or kept in the browser', async ({ pa
   );
   expect(kept).not.toContain(email);
 });
+
+test('asks before Escape or Back throws away what was typed, and only then', async ({ page }) => {
+  await openAs(page, account, '/admin');
+  await page.getByRole('link', { name: 'การจอง', exact: true }).first().click();
+  await expect(page).toHaveURL('/admin/bookings');
+  const question = dialog(page).getByRole('group', { name: 'มีข้อมูลที่ยังไม่ได้บันทึก' });
+  const name = dialog(page).getByLabel('ชื่อ-นามสกุล');
+  const openForm = () => page.getByRole('button', { name: 'สร้างการจองแทน' }).click();
+
+  await openForm();
+  await expect(name).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+
+  await openForm();
+  await name.fill(GUEST_NAME);
+  await page.keyboard.press('Escape');
+  await expect(question).toBeVisible();
+  await press(page, 'ทำต่อ');
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await expect(page).toHaveURL('/admin/bookings');
+  await expect(name).toHaveValue(GUEST_NAME);
+  await press(page, 'ออกจากหน้านี้');
+  await expect(page).toHaveURL('/admin');
+  await expect(dialog(page)).toHaveCount(0);
+});

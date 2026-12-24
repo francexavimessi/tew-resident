@@ -64,8 +64,8 @@ export function TenancyDetailSheet({ id, onDone, onStale }: TenancyDetailSheetPr
   const call = telHref(resident.phone);
   return (
     <div className="space-y-4">
-      <div className="space-y-1">
-        <AdminDialogTitle>{`สัญญาเช่าห้อง ${tenancy.roomNumber}`}</AdminDialogTitle>
+      <AdminDialogTitle>{`สัญญาเช่าห้อง ${tenancy.roomNumber}`}</AdminDialogTitle>
+      <div className="-mt-3 space-y-1">
         <TenancyStatusBadge status={tenancy.status} />
       </div>
       {bar}

@@ -91,6 +91,20 @@ describe('BookerItems (/my/bookings)', () => {
     expect(screen.queryByLabelText(/แนบสลิป/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['PENDING', false],
+    ['APPROVED', false],
+    ['CHECKED_IN', false],
+    ['REJECTED', true],
+    ['CANCELLED', true],
+    ['EXPIRED', true],
+  ] as const)('leads from a booking that is %s to the free rooms: %s', (status, isLed) => {
+    setup([makeBooking({ status })]);
+    const link = within(screen.getByRole('article')).queryByRole('link', { name: 'ดูห้องว่าง' });
+    if (isLed) expect(link).toHaveAttribute('href', '/rooms?available=1');
+    else expect(link).not.toBeInTheDocument();
+  });
+
   it('explains what cancelling does, and asks first', async () => {
     const user = userEvent.setup();
     setup([makeBooking()]);

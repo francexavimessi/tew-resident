@@ -102,7 +102,7 @@ export function DirectBookingForm({
 
   return (
     <form {...form.props} onChange={keep} className="space-y-4">
-      <FormError error={form.error} isLogin />
+      <FormError error={form.error} isLogin contact={contact} />
       {form.error?.code === SESSION_ENDED ? (
         <a
           href={bookHref(room.number)}

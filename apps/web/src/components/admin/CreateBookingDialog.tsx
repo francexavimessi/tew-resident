@@ -24,7 +24,7 @@ import { ApiError, toApiError } from '@/lib/api/error';
 import { sendOnce } from '@/lib/api/send-once';
 import { moveInRange } from '@/lib/move-in';
 
-import { AdminDialogTitle } from './AdminDialog';
+import { AdminDialogTitle, UNSAVED, useCloseGuard } from './AdminDialog';
 import { ConfirmAction } from './ItemDialogParts';
 import { StepForm } from './StepForm';
 
@@ -85,6 +85,7 @@ export function CreateBookingDialog({ onCreated }: CreateBookingDialogProps) {
   /** What was typed for a blocked contact: put back when the admin returns to the form. */
   const [typed, setTyped] = useState<Typed>();
   const [isAsking, setAsking] = useState(false);
+  useCloseGuard(typed ? UNSAVED : null);
 
   /** Keeps the rooms there were when it does not work. */
   const readRooms = useCallback(

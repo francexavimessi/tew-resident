@@ -29,14 +29,17 @@ export function AdminFrame({ dormName, person, unreadCount, children }: AdminFra
           </div>
         </div>
         <div className="min-w-0">
-          <header className="border-b border-line bg-surface">
-            <div className="flex items-center gap-2 px-2 py-2 sm:px-4 lg:px-6">
+          <header className="relative border-b border-line bg-surface">
+            {/* With very large text the bell and the account go to a line of their own. */}
+            <div className="flex flex-wrap items-center gap-2 px-2 py-2 sm:px-4 lg:px-6">
               <AdminMenuButton />
-              <p className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold text-ink">
+              <p className="min-w-0 flex-1 basis-24 truncate font-heading text-[15px] font-semibold text-ink">
                 หลังบ้าน<span className="lg:hidden"> · {dormName}</span>
               </p>
-              <NotificationBell />
-              <UserMenu person={person} />
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <NotificationBell />
+                <UserMenu person={person} />
+              </div>
             </div>
           </header>
           <main id={MAIN_CONTENT_ID} tabIndex={-1} className="px-4 py-6 outline-none lg:px-6">

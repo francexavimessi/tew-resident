@@ -291,8 +291,8 @@ function UserView({
   ];
   return (
     <div className="space-y-4">
-      <div>
-        <AdminDialogTitle>{fullName}</AdminDialogTitle>
+      <AdminDialogTitle>{fullName}</AdminDialogTitle>
+      <div className="-mt-3">
         <StateText user={user} />
       </div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">

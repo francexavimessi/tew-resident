@@ -110,3 +110,9 @@
     padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
   }
 }
+/* With very large text on a phone its buttons take a second and a third line. */
+@media (width < 16rem) {
+  body:has([data-sticky-action-bar]) {
+    padding-bottom: calc(11.5rem + env(safe-area-inset-bottom));
+  }
+}

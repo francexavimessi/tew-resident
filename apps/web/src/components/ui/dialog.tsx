@@ -21,7 +21,7 @@ const contentVariants = cva('fixed z-50 outline-none', {
   variants: {
     variant: {
       sheet:
-        'inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-[20px] bg-surface px-4 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-ink shadow-[0_-6px_24px_rgb(23_37_61/0.14)] sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:w-[min(28rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[20px] sm:pb-5',
+        'inset-x-0 bottom-0 grid max-h-[85dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto rounded-t-[20px] bg-surface px-4 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-ink shadow-[0_-6px_24px_rgb(23_37_61/0.14)] sm:inset-x-auto sm:bottom-auto sm:top-1/2 sm:left-1/2 sm:w-[min(28rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[20px] sm:pb-5',
       fullscreen: 'inset-0 flex flex-col bg-black text-white',
       drawer: 'inset-y-0 left-0 w-[min(18rem,85vw)] overflow-y-auto bg-sidebar text-white',
     },
@@ -31,7 +31,7 @@ const contentVariants = cva('fixed z-50 outline-none', {
 
 function DialogContent({
   className,
-  variant,
+  variant = 'sheet',
   children,
   closeLabel = 'ปิด',
   ...props
@@ -47,13 +47,14 @@ function DialogContent({
         className={cn(contentVariants({ variant }), className)}
         {...props}
       >
-        {children}
+        {variant === 'sheet' ? <div className="min-w-0 [grid-area:1/1]">{children}</div> : children}
         <DialogPrimitive.Close
           className={cn(
-            'absolute top-2 right-2 flex size-11 items-center justify-center rounded-full',
-            variant === 'fullscreen' || variant === 'drawer'
-              ? 'bg-white/15 text-white hover:bg-white/25'
-              : 'text-ink hover:bg-primary-tint',
+            'flex size-11 items-center justify-center rounded-full',
+            variant === 'sheet'
+              ? // In the same grid cell as the content, so that it stays in view while that scrolls.
+                'sticky -top-0.5 z-30 -mt-0.5 -mr-2 self-start justify-self-end text-ink [grid-area:1/1] hover:bg-primary-tint'
+              : 'absolute top-2 right-2 bg-white/15 text-white hover:bg-white/25',
           )}
         >
           <X aria-hidden="true" className="size-5" />
