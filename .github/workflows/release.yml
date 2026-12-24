@@ -12,7 +12,6 @@ jobs:
   ci:
     permissions:
       contents: read
-      packages: read
     uses: ./.github/workflows/ci.yml
 
   images:
@@ -22,13 +21,20 @@ jobs:
     permissions:
       packages: write
     steps:
-      # Saved by the job `docker` of this run.
+      # Saved by the job `docker` of this run, by the attempt that passed.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: images.tar
-          key: images-${{ github.run_id }}-${{ github.sha }}
+          key: ${{ needs.ci.outputs.images-key }}
           fail-on-cache-miss: true
       - run: docker load -i images.tar
+      - name: These are the images that were tested
+        shell: bash
+        env:
+          TESTED: ${{ needs.ci.outputs.image-ids }}
+        run: |
+          loaded=$(docker image inspect -f '{{.Id}}' tew-smoke-api:local tew-smoke-web:local tew-smoke-backup:local)
+          [[ -n $TESTED && $loaded == "$TESTED" ]] || { echo "tested: $TESTED"; echo "loaded: $loaded"; exit 1; }
       - name: Push to GHCR
         shell: bash
         env:

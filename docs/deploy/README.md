@@ -162,7 +162,7 @@ scripts/deploy.sh <sha>
 
 สิ่งที่สคริปต์ทำตามลำดับ:
 
-1. ตรวจว่าเป็น server ที่ถูกเครื่องและค่าใน `.env` ครบ แล้วโหลด image (ถ้าไม่ผ่านจะหยุดโดยไม่เปลี่ยนอะไร)
+1. ตรวจว่าเป็น server ที่ถูกเครื่อง ค่าใน `.env` ครบ และ disk ว่างพอ (อย่างน้อย 2 GB) แล้วโหลด image (ถ้าไม่ผ่านจะหยุดโดยไม่เปลี่ยนอะไร)
 2. สำเนาฐานข้อมูลไว้ที่ `backups/predeploy-<เวลา>.dump` และสำเนา `.env`
 3. ปรับฐานข้อมูล (migrate) แล้วสลับไปเวอร์ชันใหม่
 4. รอจนเว็บ ฐานข้อมูล และงานเบื้องหลังทำงาน
@@ -202,6 +202,8 @@ scripts/rollback.sh <sha>    # หรือเลือกจาก ls -t /opt/t
 
 ### Rollback ไปเวอร์ชันที่ไม่มี worker
 
+**ใช้หัวข้อนี้เฉพาะเมื่อ server นี้เคย deploy เวอร์ชันที่ไม่มี worker มาก่อนจริง ๆ** ถ้าเวอร์ชันแรกที่ deploy มี worker อยู่แล้ว ให้ข้ามไป
+
 เวอร์ชันของ Phase 1 มีแค่หน้าเว็บสาธารณะ ไม่มี worker, การจองผ่านเว็บ, การ login และหลังบ้าน ถ้าต้องถอยจาก Phase 2 ไป Phase 1:
 
 1. `scripts/rollback.sh <sha ของ Phase 1>` worker จะถูกหยุดและลบให้ การจองทั้งหมดยังอยู่ และ `/rooms` ยังแสดงสถานะห้องตามการจองเดิม
@@ -237,7 +239,7 @@ service `backup` ทำงานเองทุกวันเวลา **02:00 
 ### ตั้งค่า backup
 
 1. สร้าง bucket แบบ S3-compatible 1 ถัง สำหรับหอนี้เท่านั้น เลือก**ผู้ให้บริการคนละเจ้ากับ server** (เช่น Backblaze B2 ตรวจราคาและเงื่อนไขที่เว็บของเขาก่อน) และต้องเป็น bucket แบบ private
-2. สร้าง key ที่อ่าน เขียน และลบไฟล์ได้ใน bucket นี้เท่านั้น
+2. สร้าง key ที่อ่าน เขียน และลบไฟล์ได้ใน bucket นี้เท่านั้น แล้วทำ [กันไม่ให้ใครลบ backup](#กันไม่ให้ใครลบ-backup)
 3. สร้างรหัสเข้ารหัสด้วย `openssl rand -hex 32`
 4. **เก็บรหัสในข้อ 3 ไว้นอก server เดี๋ยวนี้** ใน password manager และอีกหนึ่งที่ที่เจ้าของหอเปิดได้ พร้อมชื่อ bucket และ key
 
@@ -262,6 +264,23 @@ service `backup` ทำงานเองทุกวันเวลา **02:00 
 
 ถ้าไม่ตั้งค่าเลย เว็บรันได้ แต่ทุกครั้งที่ deploy จะมี `WARNING: THERE IS NO BACKUP OF THIS SITE` และ `dorm ps` แสดง `backup` เป็น `unhealthy` ถ้าตั้งไม่ครบ หรือเปิด `SITE_INDEXABLE=true` โดยไม่มี backup ระบบจะไม่ยอม deploy **อย่ารับข้อมูลจริงของลูกค้าก่อนมี backup**
 
+### กันไม่ให้ใครลบ backup
+
+key ของ bucket อยู่บน server ถ้ามีคนเจาะ server ได้ เขาใช้ key นี้ลบ backup ทั้งหมดได้ด้วย จึงต้องให้ bucket เก็บของที่ถูกลบไว้**อย่างน้อย 30 วัน** ชื่อเมนูและความสามารถต่างกันในแต่ละเจ้า ให้อ่านคู่มือของผู้ให้บริการก่อน:
+
+1. เปิด **versioning** ของ bucket ให้ไฟล์ที่ถูกลบหรือเขียนทับยังเก็บเวอร์ชันเก่าไว้อย่างน้อย 30 วันแล้วค่อยลบจริง หรือเปิด **object lock** 30 วัน
+2. key ที่อยู่บน server ต้อง**เปลี่ยนการตั้งค่านี้ไม่ได้ และลบเวอร์ชันเก่าไม่ได้** ถ้าผู้ให้บริการแยกสิทธิ์สองอย่างนี้ออกจากการลบไฟล์ธรรมดาไม่ได้ ให้ถามผู้ให้บริการหรือเลือกเจ้าอื่น
+3. บัญชีของผู้ให้บริการ (ไม่ใช่ key) ต้องเปิดการยืนยันตัวตนสองชั้น และห้ามเก็บรหัสไว้บน server
+
+ระบบต้องลบไฟล์ใน bucket ได้ตามปกติ เพราะลบ backup เก่าด้วย `forget --prune` ทุกคืน หลังตั้งค่าแล้วให้ลองจริง:
+
+```sh
+dorm exec backup backup.sh                          # ต้องจบด้วย backup: done in ...
+dorm run --rm -e TMPDIR=/tmp restore restic check  # ต้องจบด้วย no errors were found
+```
+
+ถ้าขึ้น `old snapshots could not be removed` แปลว่าการตั้งค่านี้ห้ามลบไปด้วย ให้แก้ก่อนใช้งานจริง backup ที่ลบแล้วจะยังอยู่ใน bucket ต่ออีก 30 วัน ค่าเก็บไฟล์จึงสูงขึ้นเล็กน้อย และต้องนับเวลานี้ตอนตอบคำถามเรื่อง [ความเป็นส่วนตัว](go-live-checklist.md#3-ความเป็นส่วนตัว-pdpa)
+
 ### รู้ได้อย่างไรว่า backup ยังทำงาน
 
 - **Heartbeat (แนะนำ):** สมัครบริการเฝ้าดูงานตามเวลา (cron monitoring) ตั้งให้รอสัญญาณทุก 1 วัน และเผื่อเวลา 3 ชั่วโมง นำ URL ที่ได้ไปใส่ใน `BACKUP_HEARTBEAT_URL` วันไหนไม่มีสัญญาณ บริการจะส่งอีเมลหาเรา แม้ server ดับไปแล้วก็รู้ URL นี้เป็นความลับ
@@ -283,6 +302,7 @@ backup ที่ไม่เคยลอง restore คือ backup ที่�
 
 ```sh
 cd /opt/tew-resident/repo
+git checkout --detach "$(cat /opt/tew-resident/.deployed-tag)"   # ให้สคริปต์ตรงกับเวอร์ชันที่รันอยู่
 deploy/backup/restore.sh latest --with-uploads --target-db rehearsal
 dorm exec db dropdb -U tew rehearsal
 ```
@@ -293,8 +313,11 @@ dorm exec db dropdb -U tew rehearsal
 
 **ข้อมูลที่เกิดหลังเวลาของ backup จะหายจากเว็บ** ใช้เมื่อข้อมูลเสียหายเท่านั้น ถ้าแค่เวอร์ชันใหม่มีปัญหา ให้ใช้ [Rollback](#rollback)
 
+ก่อนเริ่ม ให้ clone อยู่ที่ sha ของเวอร์ชันที่รันอยู่เสมอ (บรรทัดที่สอง) เพราะสคริปต์กับ image ต้องเป็นเวอร์ชันเดียวกัน
+
 ```sh
 cd /opt/tew-resident/repo
+git checkout --detach "$(cat /opt/tew-resident/.deployed-tag)"
 deploy/backup/restore.sh --list                    # มี backup วันไหนบ้าง
 deploy/backup/restore.sh latest --with-uploads     # ชุดล่าสุด หรือใส่รหัสในช่อง ID แทน latest
 ```
@@ -302,10 +325,11 @@ deploy/backup/restore.sh latest --with-uploads     # ชุดล่าสุด
 สิ่งที่เกิดขึ้น:
 
 1. ระหว่างที่เว็บยังรันอยู่ สคริปต์ restore ลง**ฐานข้อมูลใหม่** เทียบจำนวนแถวทุกตาราง ตรวจว่ารูปครบ และปรับให้เข้ากับเวอร์ชันที่รันอยู่ (backup จากเวอร์ชันเก่าจึงใช้ได้)
-2. สคริปต์ถามให้พิมพ์ชื่อโดเมนเพื่อยืนยัน อ่านคำเตือนก่อน พิมพ์อย่างอื่นคือยกเลิก
+2. สคริปต์ถามให้พิมพ์ชื่อโดเมนเพื่อยืนยัน อ่านคำเตือนก่อน พิมพ์อย่างอื่นคือยกเลิก ถ้ามี `EMAILS GO OUT AS SOON AS THE SITE RUNS` ดู[อีเมลหลัง restore](#อีเมลหลัง-restore)
 3. เว็บหยุดประมาณครึ่งนาที สลับฐานข้อมูล แล้วกลับมาเอง
 
 - **ถ้าไม่สำเร็จที่ขั้นไหน หรือกด Ctrl+C เว็บจะกลับไปใช้ข้อมูลเดิม** ข้อความสุดท้ายคือ `NOT RESTORED` ความหมายของ exit code เหมือน [deploy](#อัปเดตเป็นเวอร์ชันใหม่)
+- ถ้าขึ้น `going back failed too` (exit code 3) ข้อมูลเดิมอาจอยู่ใน `before_restore_<เวลา>` ให้รัน `deploy/backup/restore.sh --switch-to before_restore_<เวลา>` ตามที่สคริปต์บอก ถ้าตอบว่า `there is no database` แปลว่าเว็บยังใช้ฐานข้อมูลเดิมอยู่
 - ไม่ใส่ `--with-uploads` คือคืนเฉพาะฐานข้อมูล ถ้ามีรูปที่หายไป สคริปต์จะบอกก่อนถามยืนยัน
 - รูปที่มีอยู่ไม่ถูกลบ มีแต่เติมรูปที่ขาด
 - ข้อมูลก่อน restore ยังอยู่ในชื่อ `before_restore_<เวลา>` ถ้าเลือกผิดชุด ให้สลับกลับ:
@@ -319,6 +343,15 @@ deploy/backup/restore.sh latest --with-uploads     # ชุดล่าสุด
   ```sh
   deploy/backup/restore.sh --finish
   ```
+
+#### อีเมลหลัง restore
+
+ฐานข้อมูลเก่าไม่รู้ว่าเกิดอะไรขึ้นหลังวันที่ backup พอเว็บกลับมารัน worker จะทำงานที่ค้างใน backup **ทันที**:
+
+- การจองที่หมดเวลาชำระแล้วจะหมดอายุ ห้องกลับมาว่าง และผู้จองได้อีเมล แม้ความจริงหอจะอนุมัติไปแล้วหลังวันที่ backup
+- อีเมลที่ยังไม่ได้ส่งตอนทำ backup จะถูกส่ง บางคนอาจได้ซ้ำ
+
+สคริปต์บอกจำนวนทั้งสองอย่างก่อนให้ยืนยัน ถ้ามีหลายรายการ ให้จดรายชื่อผู้จองที่หน้า `/admin/bookings` ก่อนพิมพ์ยืนยัน แล้วหลัง restore ให้โทรแจ้งและแก้การจองให้ตรงความจริง
 
 ### Server เสียทั้งเครื่อง
 
@@ -337,7 +370,13 @@ deploy/backup/restore.sh latest --with-uploads     # ชุดล่าสุด
 
 ### Restore จากสำเนา
 
-`scripts/deploy.sh` สำเนาฐานข้อมูลไว้ที่ `/opt/tew-resident/backups` ก่อน deploy ทุกครั้ง (เก็บ 10 ไฟล์ล่าสุด) ไฟล์เหล่านี้อยู่บน server เครื่องเดียวกันและ**ไม่มีรูป** จึงใช้แทน backup ไม่ได้
+`scripts/deploy.sh` สำเนาฐานข้อมูลไว้ที่ `/opt/tew-resident/backups` ก่อน deploy ทุกครั้ง ไฟล์เหล่านี้อยู่บน server เครื่องเดียวกันและ**ไม่มีรูป** จึงใช้แทน backup ไม่ได้
+
+ในไฟล์มีข้อมูลส่วนตัวของลูกค้า สคริปต์จึงเก็บแค่ 10 ไฟล์ล่าสุด และลบไฟล์ที่เก่ากว่า 30 วัน รวมถึง `manual-*` ที่ทำเอง ยกเว้นไฟล์ล่าสุดหนึ่งไฟล์ กับไฟล์ที่เวอร์ชันก่อนหน้าต้องใช้ การลบเกิดทุกครั้งที่ deploy หรือ rollback ให้ตั้งให้ลบทุกวันด้วย โดยรัน `crontab -e` ด้วย user `deploy` แล้วเพิ่มบรรทัดนี้:
+
+```
+30 4 * * * /opt/tew-resident/repo/scripts/deploy.sh --prune
+```
 
 ```sh
 ls -t /opt/tew-resident/backups
@@ -355,13 +394,20 @@ deploy/backup/restore.sh --from-file /opt/tew-resident/backups/predeploy-<เว
 ถ้า disk เต็ม ฐานข้อมูลจะหยุด รูปที่อัปโหลดคือส่วนที่โตเรื่อย ๆ ให้ตั้งการแจ้งเตือนเมื่อใช้**เกิน 80%** เลือกอย่างใดอย่างหนึ่ง:
 
 - ถ้าหน้าเว็บของผู้ให้บริการ server ตั้งการแจ้งเตือน disk ได้ ให้ตั้งที่ 80%
-- หรือสร้าง heartbeat **อีกตัว** (คนละ URL กับ backup) ที่รอสัญญาณทุก 1 ชั่วโมง แล้วรัน `crontab -e` ด้วย user `deploy` เพิ่มบรรทัดนี้ เมื่อ disk ใช้ถึง 80% สัญญาณจะหยุดและบริการจะส่งอีเมล:
+- หรือสร้าง heartbeat **อีกตัว** (คนละ URL กับ backup) ที่รอสัญญาณทุก 1 ชั่วโมง URL เป็นความลับ จึงเก็บในไฟล์ที่อ่านได้คนเดียว ไม่ใส่ในคำสั่ง:
+
+  ```sh
+  install -m 600 /dev/null /opt/tew-resident/.disk-heartbeat
+  nano /opt/tew-resident/.disk-heartbeat
+  ```
+
+  ใส่บรรทัดเดียว: `url = "<URL ของ heartbeat>"` แล้วรัน `crontab -e` ด้วย user `deploy` เพิ่มบรรทัดนี้ เมื่อ disk ใช้ถึง 80% สัญญาณจะหยุดและบริการจะส่งอีเมล:
 
   ```
-  */30 * * * * [ "$(df --output=pcent / | tr -dc 0-9)" -lt 80 ] && curl -fsS -m 10 -o /dev/null <URL ของ heartbeat>
+  */30 * * * * [ "$(df --output=pcent / | tr -dc 0-9)" -lt 80 ] && curl -fsS -m 10 -o /dev/null -K /opt/tew-resident/.disk-heartbeat
   ```
 
-ทุกครั้งที่ backup เสร็จ log จะมี `WARNING: the disk of the server is ...% full` ด้วยถ้าถึง 80%
+ถ้าที่ว่างไม่พอ `deploy.sh` และ `backup.sh` จะไม่เริ่ม และบอกว่าขาดเท่าไร ทุกครั้งที่ backup เสร็จ log จะมี `WARNING: the disk of the server is ...% full` ด้วยถ้าถึง 80%
 
 เมื่อใช้เกิน 80%:
 
@@ -403,6 +449,21 @@ cp /opt/tew-resident/.env /opt/tew-resident/.env.deployed     # รหัสเ�
 cd /opt/tew-resident/repo && scripts/deploy.sh "$(cat /opt/tew-resident/.deployed-tag)"
 ```
 
+## เปลี่ยน Debian ของ PostgreSQL
+
+ผู้พัฒนาอ่านหัวข้อนี้ก่อนแก้ `postgres:17-trixie` ใน `compose.yaml`, `deploy/compose.prod.yaml` และ `.github/workflows/ci.yml` (ต้องเหมือนกันทั้งสามที่) ถ้าไม่ได้แก้ ให้ข้ามไป
+
+ลำดับของตัวอักษรมาจาก library ของ Debian ถ้า Debian เปลี่ยน index เดิมอาจเรียงผิด ค้นหาไม่เจอ หรือยอมให้ข้อมูลซ้ำ โดยไม่มี error มีแค่ `WARNING: database "tew_resident" has a collation version mismatch` ใน `dorm logs db` หลัง deploy เวอร์ชันที่เปลี่ยน ให้ทำในช่วงที่คนน้อย:
+
+```sh
+dorm stop api worker web
+dorm exec db psql -U tew -d tew_resident -c 'REINDEX DATABASE tew_resident'
+dorm exec db psql -U tew -d tew_resident -c 'ALTER DATABASE tew_resident REFRESH COLLATION VERSION'
+dorm start api worker web
+```
+
+ถ้า `REINDEX` บอกว่ามีข้อมูลซ้ำ อย่าทำบรรทัดถัดไป ให้แก้ข้อมูลที่ซ้ำก่อน ส่วนการเปลี่ยนเลขหลัก (17 เป็น 18) ทำแบบนี้ไม่ได้ ต้องย้ายข้อมูลด้วย dump
+
 ## ติดตั้งให้หอใหม่
 
 1 หอใช้ server, โดเมน และ `.env` ของตัวเอง ไม่ต้องแก้โค้ด
@@ -436,6 +497,7 @@ cd /opt/tew-resident/repo && scripts/deploy.sh "$(cat /opt/tew-resident/.deploye
 
 ```sh
 cd /opt/tew-resident/repo
+git checkout --detach "$(cat /opt/tew-resident/.deployed-tag)"   # ให้สคริปต์ตรงกับเวอร์ชันที่รันอยู่
 scripts/reset-to-empty.sh
 ```
 
@@ -451,7 +513,8 @@ scripts/reset-to-empty.sh
 - ถ้า backup ไม่สำเร็จหรือเกิดปัญหากลางทาง จะไม่มีอะไรถูกลบเลย บรรทัดท้ายบอกเสมอว่าลบแล้วหรือไม่
 - ถ้าบอกว่า `another backup is running` ให้รอ backup นั้นจบแล้วลองใหม่
 - ถ้า `SITE_INDEXABLE=true` จะไม่ยอมทำงาน เพราะเว็บเปิดจริงแล้ว
-- เปลี่ยนใจ: `deploy/backup/restore.sh <snapshot> --with-uploads` ด้วยรหัส snapshot ที่สคริปต์บอก แล้วทุกอย่างจะกลับมา **อย่ารัน `backup.sh` อีกในวันเดียวกันก่อนตรวจเว็บเสร็จ** เพราะระบบเก็บ backup แค่ชุดล่าสุดของแต่ละวัน ชุดก่อนล้างจะถูกแทนที่
+- เปลี่ยนใจ: `deploy/backup/restore.sh <snapshot> --with-uploads` ด้วยรหัส snapshot ที่สคริปต์บอก แล้วทุกอย่างจะกลับมา
+- backup ชุดนี้เก็บไว้ **30 วัน** แม้จะมี backup ใหม่ทุกวัน แล้ว backup คืนถัดจากนั้นลบให้เอง เพราะในนั้นอาจมีข้อมูลส่วนตัว ถ้าแน่ใจแล้วและอยากลบก่อน: `dorm run --rm -e TMPDIR=/tmp restore restic forget --prune <snapshot>`
 
 จากนั้น**สร้าง admin ทันที** (`dorm exec api node dist/cli.js admin-create`) แล้วใส่ชั้นและห้องจริงที่ `/admin/rooms` หรือโหลดจากไฟล์ตาม[ขั้นที่ 2–3 ข้างบน](#ติดตั้งให้หอใหม่) การโหลดจากไฟล์จะเขียนทับข้อมูลหอด้วยค่าในไฟล์
 
@@ -538,6 +601,8 @@ docker stats --no-stream                            # หน่วยควา�
 | `refused ... Another stack uses the project`        | เครื่องนี้มีระบบอื่นใช้ชื่อเดียวกัน อย่าลบ container นั้นจนกว่าจะรู้ว่าเป็นของใคร                                                                                                                                 |
 | `refused ... the images could not be downloaded`    | รอบ release ใน GitHub Actions ยังไม่เสร็จ, sha ผิด หรือ token ของ GHCR หมดอายุ (`docker login ghcr.io` ใหม่)                                                                                           |
 | `refused ... another deployment is running`         | มี deploy อื่นทำงานอยู่ ถ้าแน่ใจว่าไม่มี ให้ลบโฟลเดอร์ `.deploy-lock` ตามที่ข้อความบอก                                                                                                                          |
+| `refused ... do not say which release`                | ดู [ไม่รู้ว่าเวอร์ชันไหนรันอยู่](#ไม่รู้ว่าเวอร์ชันไหนรันอยู่) |
+| `refused ... MB of the disk are free`                | disk ใกล้เต็ม ดู [เฝ้าดูพื้นที่ disk](#เฝ้าดูพื้นที่-disk) |
 | `FAILED (75): migrating the database`               | มีงานอื่นใช้ฐานข้อมูลนาน สคริปต์ลองซ้ำให้แล้ว 5 ครั้ง รอสักครู่แล้ว deploy ใหม่ได้ ไม่มีข้อมูลเสียหาย                                                                                                                 |
 | `WARNING ... no valid certificate yet`              | ตรวจว่า DNS ชี้มาที่ server (รวม `AAAA`) และ port 80, 443 เปิด แล้วดู `dorm logs caddy` Caddy ลองใหม่เอง อย่า deploy ซ้ำหลายรอบ เพราะ Let's Encrypt จำกัดจำนวนครั้ง                                          |
 | login แล้วกลับมาหน้า login เดิม                          | เปิดเว็บด้วยที่อยู่ที่ไม่ใช่ `https://<DOMAIN>` หรือมี proxy อื่นคั่นหน้า Caddy cookie ใช้ได้กับ https เท่านั้น                                                                                                      |
@@ -550,3 +615,27 @@ docker stats --no-stream                            # หน่วยควา�
 | `/api/health` เป็น `"jobs":"stale"`                   | worker ไม่ทำงาน ดู `dorm logs --tail 100 worker` แล้ว `dorm restart worker`                                                                                                                       |
 | อัปโหลดรูปไม่ได้ (413)                                   | ไฟล์ใหญ่เกิน 5 MB ให้ย่อรูปก่อน                                                                                                                                                                      |
 | `Pool overlaps with other one on this address space` | network ของ container ชนกับของเดิม ตั้ง `STACK_NET` (และ `STACK_NET6`) ใน `.env` เป็นค่าอื่น                                                                                                               |
+
+### ไม่รู้ว่าเวอร์ชันไหนรันอยู่
+
+`refused ... do not say which release they are` แปลว่ามี container ของเว็บอยู่ แต่ไฟล์ `.deployed-tag` หายหรือเสีย สคริปต์จึงไม่กล้าทำอะไร เพราะถ้า deploy ไม่สำเร็จจะถอยกลับไม่ได้
+
+1. ดู sha 40 ตัวท้ายชื่อ image ของ `api`:
+
+   ```sh
+   docker ps -a --filter label=com.docker.compose.project=tew-resident --format '{{.Names}} {{.Image}} {{.Status}}'
+   ```
+
+2. ถ้าเว็บใช้งานได้ และมี `releases/<sha>` กับ `.env.deployed` อยู่ใน `/opt/tew-resident` ให้เขียน sha นั้นกลับลงไป แล้ว deploy ใหม่ได้:
+
+   ```sh
+   echo <sha> >/opt/tew-resident/.deployed-tag
+   ```
+
+   ถ้าขาดแค่ `.env.deployed` และไม่ได้แก้ `.env` หลัง deploy ครั้งล่าสุด: `cp -p /opt/tew-resident/.env /opt/tew-resident/.env.deployed`
+
+3. ถ้าเว็บ**ไม่เคย**ใช้งานได้เลย (deploy ครั้งแรกค้างกลางทาง) ให้ลบ container แล้ว deploy ใหม่ ฐานข้อมูลและรูปยังอยู่ **ห้ามใส่ `-v`**:
+
+   ```sh
+   docker compose -p tew-resident down
+   ```

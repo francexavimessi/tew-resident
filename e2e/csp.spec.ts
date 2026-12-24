@@ -27,6 +27,20 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => admin.dispose());
 
+/** Those of SettingsTabs.tsx. */
+const SETTINGS_TABS = [
+  'dorm',
+  'places',
+  'fees',
+  'tags',
+  'amenities',
+  'booking',
+  'visits',
+  'payment',
+  'bills',
+  'notifications',
+];
+
 /** Errors of the console and answers of 400 or more from now on. */
 function listen(page: Page): string[] {
   const problems: string[] = [];
@@ -175,17 +189,19 @@ test('the pages of the back office have a clean console', async ({ page }) => {
     '/admin/visits',
     '/admin/residents',
     '/admin/blocklist',
-    ...['dorm', 'payment', 'visits', 'bills'].map((tab) => `/admin/settings?tab=${tab}`),
+    ...SETTINGS_TABS.map((tab) => `/admin/settings?tab=${tab}`),
     '/admin/users',
     '/admin/notifications',
   ]);
   // And from page to page without loading them again.
   const problems = listen(page);
   await page.goto('/admin');
-  const menu = page.getByRole('navigation').getByRole('link');
-  const hrefs = await menu.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-  for (const href of new Set(hrefs)) {
-    if (!href?.startsWith('/admin/')) continue;
+  const links = page.getByRole('navigation').getByRole('link');
+  await expect(links.first()).toBeVisible();
+  const hrefs = await links.evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+  const menu = [...new Set(hrefs)].filter((href) => href?.startsWith('/admin/'));
+  expect(menu.length).toBeGreaterThanOrEqual(7);
+  for (const href of menu) {
     await page.locator(`nav a[href="${href}"]`).first().click();
     await expect(page).toHaveURL(new RegExp(`${href}(\\?|$)`));
     await settled(page);

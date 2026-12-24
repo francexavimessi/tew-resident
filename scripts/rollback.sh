@@ -34,13 +34,13 @@ finish() {
       say "FAILED, and going back failed too. THE SITE MAY BE DOWN. The log is $LOG"
     fi
   fi
+  # Not after `refuse`, which says that nothing was changed.
+  [[ -z $HAS_LOCK || $code -eq 2 ]] || prune
   unlock
   exit "$code"
 }
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+catch_signals
 
 preflight
 BEFORE=$(running_release)
@@ -56,6 +56,5 @@ backup_env
 IS_SWITCHING=1
 switch_to "$SHA"
 record "$SHA" "$BEFORE"
-IS_SWITCHING=''
 say_backup "$SHA"
 say "$SHA runs at https://$DOMAIN"

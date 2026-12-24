@@ -6,6 +6,20 @@ import { type Browser, type ConsoleMessage, expect, test as playwright } from '@
 
 import { BASE_URL, INDEXABLE_BASE_URL } from './stack.ts';
 
+/**
+ * The console does not say everything: an `eval` that the page itself catches, as a library does to
+ * find out whether it may, is only an event.
+ */
+const tellViolations = () => {
+  // Not in the frame of Turnstile.
+  if (window !== window.top) return;
+  window.addEventListener('securitypolicyviolation', (event) => {
+    console.error(
+      `Content Security Policy event: ${event.effectiveDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber}`,
+    );
+  });
+};
+
 /** What Chromium says about a blocked script, style, picture, frame or request. */
 const isViolation = (message: ConsoleMessage) =>
   message.text().includes('Content Security Policy') &&
@@ -24,6 +38,7 @@ export const test = playwright.extend<
       // Also the contexts that a spec opens itself, for a second person.
       browser.newContext = async (options) => {
         const context = await newContext(options);
+        await context.addInitScript(tellViolations);
         context.on('console', (message) => {
           if (isViolation(message)) blocked.push(`${message.page()?.url()}: ${message.text()}`);
         });

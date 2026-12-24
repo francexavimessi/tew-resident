@@ -5,21 +5,33 @@
 #   load <database> <snapshot | -> [--with-uploads]   into a new database (- is a dump from stdin);
 #                                                     pictures wait in a folder. Ends like verify.sh
 #   check <database>                                  whether it exists, and its pictures
+#   pending <database>                                how many holds are over, and messages not sent
 #   merge <old database>                              the waiting pictures go to the others
 #   swap <new database> <old database>                the new one becomes the one of the site
 #   undo <new database> <old database>                takes back swap and merge, as far as they came
 #   adopt                                             from now on this server backs up to there
 #   clean [<database>]                                removes the waiting pictures and the database
 #   list, finish                                      what restores have left behind; removes it
+#
+# Exits 75 when a backup is running and nothing was done.
 set -euo pipefail
 # shellcheck source=deploy/backup/lib.sh
 . "$(dirname "$0")/lib.sh"
 NAME=restore
 FILES=$STATE/restore
 
-only_one 30 || fail 'a backup is running. Wait until it is done: dorm logs backup'
+if ! only_one 30; then
+  say 'FAILED: a backup is running. Wait until it is done: dorm logs backup' >&2
+  exit 75
+fi
 
-exists() { [[ $(sql postgres -v name="$1" <<<"SELECT 1 FROM pg_database WHERE datname = :'name'") == 1 ]]; }
+# Ends the step when the database does not say: "no" would let `undo` leave the wrong one in place.
+exists() {
+  local answer
+  answer=$(sql postgres -v name="$1" <<<"SELECT count(*) FROM pg_database WHERE datname = :'name'") ||
+    fail 'the database does not answer'
+  [[ $answer == 1 ]]
+}
 # needs_space <KB> <what>
 needs_space() {
   local free
@@ -71,7 +83,7 @@ load() {
   size=$(du -k "$FILES/database.dump" | cut -f 1)
   needs_space $((size * growth + 102400)) 'a second database'
   sql postgres -v name="$database" <<<'CREATE DATABASE :"name" TEMPLATE template0'
-  pg_restore --exit-on-error --no-owner --no-privileges -d "$(database_url "$database")" "$FILES/database.dump" ||
+  pg_restore --exit-on-error --no-owner --no-privileges -d "$database" "$FILES/database.dump" ||
     fail 'the dump could not be loaded. It is damaged, or not from this site'
   sql "$database" <<<'ANALYZE'
   "$(dirname "$0")/verify.sh" "$database" "$expected" "${folders[@]}"
@@ -80,6 +92,13 @@ load() {
 check() {
   exists "$1" || fail "there is no database $1"
   "$(dirname "$0")/verify.sh" "$1"
+}
+
+# Of a database that is migrated already.
+pending() {
+  sql "$1" <<<"SELECT (SELECT count(*) FROM bookings WHERE status = 'PENDING' AND hold_expires_at <= now()),
+    (SELECT count(*) FROM outbox_events WHERE processed_at IS NULL)
+      + (SELECT count(*) FROM notification_deliveries WHERE status = 'PENDING')"
 }
 
 # The files of an upload never change, so what is there already is the same or damaged. Nothing is
@@ -143,7 +162,8 @@ adopt() {
   [[ -z $REPOSITORY ]] || echo "$REPOSITORY" >"$STATE/repository"
 }
 
-LEFT_BEHIND="FROM pg_database WHERE datname LIKE 'before\\_restore\\_%' ORDER BY datname"
+# Old databases of the site, and new ones of a restore that was killed.
+LEFT_BEHIND="FROM pg_database WHERE datname ~ '^(before_restore|restored)_[0-9]' ORDER BY datname"
 list() {
   sql postgres <<<"SELECT datname, pg_size_pretty(pg_database_size(datname)) $LEFT_BEHIND"
   [[ ! -d $OLD_PICTURES ]] || du -sh "$OLD_PICTURES"
@@ -159,6 +179,6 @@ finish() {
 step=${1:-}
 shift || true
 case $step in
-  load | check | merge | swap | undo | adopt | clean | list | finish) "$step" "$@" ;;
+  load | check | pending | merge | swap | undo | adopt | clean | list | finish) "$step" "$@" ;;
   *) fail "no step \"$step\"" ;;
 esac

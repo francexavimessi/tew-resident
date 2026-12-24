@@ -35,6 +35,16 @@ updates:
       - dependency-name: postgres
         update-types: [version-update:semver-major]
 
+  # Node of the API and the web server. The tag `24-slim` gets its patches at every build, and the
+  # major follows .nvmrc.
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+
   # Alpine of the backup image, and with it the PostgreSQL client. A new Alpine branch may not have
   # the client for the PostgreSQL that runs: the build fails then.
   - package-ecosystem: docker

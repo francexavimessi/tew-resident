@@ -23,6 +23,9 @@ x-app: &app
   cap_drop: [ALL]
   security_opt: ['no-new-privileges:true']
 
+# With the database, and with the way out: SMTP, Turnstile, the bucket of the backup.
+x-networks: &both-networks [default, data]
+
 # The API, the worker and the CLI: the same image, settings and pictures.
 x-api: &api
   <<: *app
@@ -46,6 +49,7 @@ x-api: &api
     ALLOW_TEST_CAPTCHA: ${ALLOW_TEST_CAPTCHA:-false}
   volumes:
     - uploads:/data/uploads
+  networks: *both-networks
   depends_on:
     db: { condition: service_healthy }
 
@@ -62,6 +66,7 @@ x-backup: &backup
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+  networks: *both-networks
   depends_on:
     db: { condition: service_healthy }
   # Ends the processes that the health check and `exec` leave behind.
@@ -75,7 +80,15 @@ x-backup: &backup
 services:
   db:
     <<: *service
-    image: postgres:17
+    # Not `17`: the order of text comes from the C library of its Debian, and with another one the
+    # indexes are wrong until they are made again. How to change it:
+    # "เปลี่ยน Debian ของ PostgreSQL" in docs/deploy/README.md.
+    image: postgres:17-trixie
+    # Its errors without their DETAIL, which has the values: `Key (lower(email))=(...)`.
+    command: ['postgres', '-c', 'log_error_verbosity=terse']
+    security_opt: ['no-new-privileges:true']
+    # Not reachable from caddy and web, and it cannot reach the internet.
+    networks: [data]
     environment:
       POSTGRES_USER: tew
       # Read only when the volume is empty; see "เปลี่ยนรหัส" in docs/deploy/README.md.
@@ -105,6 +118,8 @@ services:
     command: ['node', 'dist/cli.js', 'migrate']
     healthcheck: { disable: true }
     restart: 'no'
+    # Passes SIGTERM on, so `docker stop` ends it at once.
+    init: true
     mem_limit: 512m
 
   api:
@@ -158,6 +173,10 @@ services:
   caddy:
     <<: *service
     image: caddy:2.11
+    # Root, but only to open the ports 80 and 443.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
     environment:
       # `www.` only answers with a redirect; it needs a DNS record of its own.
       SITE_ADDRESS: ${DOMAIN:?}${REDIRECT_WWW:+, www.${DOMAIN}}
@@ -192,6 +211,9 @@ networks:
           # Where the other containers get their addresses, so none can take Caddy's.
           ip_range: ${STACK_NET:-10.213.90}.128/25
         - subnet: ${STACK_NET6:-fd5e:7d0a:90}::/64
+  # Docker chooses addresses that this server does not use.
+  data:
+    internal: true
 
 # `prod` in the names: never the volumes of compose.yaml, also in a project of the same name.
 volumes:

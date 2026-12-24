@@ -59,19 +59,40 @@ open_repository() {
   fail 'the backup repository cannot be reached. Check RESTIC_REPOSITORY, the AWS_ keys and the network'
 }
 
-# database_url <name>: DATABASE_URL with another database.
-database_url() {
-  local base=${DATABASE_URL%%\?*}
-  printf '%s/%s%s' "${base%/*}" "$1" "${DATABASE_URL#"$base"}"
+# DATABASE_URL as the variables that psql, pg_dump and pg_restore read. Every process of the server
+# can see the arguments of another one, and the address has the password.
+split_database_url() {
+  local rest=${DATABASE_URL#*://} options='' login='' host option name
+  # decode <name of a variable> <text>: %40 is @.
+  decode() {
+    local text=${2//\\/\\\\}
+    printf -v "$1" '%b' "${text//%/\\x}"
+    export "${1?}"
+  }
+  if [[ $rest == *\?* ]]; then options=${rest#*\?} rest=${rest%%\?*}; fi
+  decode PGDATABASE "${rest#*/}"
+  host=${rest%%/*}
+  if [[ $host == *@* ]]; then login=${host%@*} host=${host##*@}; fi
+  decode PGUSER "${login%%:*}"
+  if [[ $login == *:* ]]; then decode PGPASSWORD "${login#*:}"; fi
+  if [[ $host =~ ^(.*):([0-9]+)$ ]]; then decode PGPORT "${BASH_REMATCH[2]}" && host=${BASH_REMATCH[1]}; fi
+  host=${host#[} host=${host%]}
+  decode PGHOST "$host"
+  while [[ -n $options ]]; do
+    option=${options%%&*}
+    options=${options#"$option"} options=${options#&}
+    name=${option%%=*}
+    case $name in
+      ssl* | connect_timeout) decode "PG$(tr '[:lower:]' '[:upper:]' <<<"$name")" "${option#*=}" ;;
+      # Not its name: after a password with a ? that is not encoded, it is a part of the password.
+      *) fail 'DATABASE_URL has an option that the backup does not know, or its password is not percent-encoded' ;;
+    esac
+  done
 }
-CURRENT=${DATABASE_URL%%\?*} CURRENT=${CURRENT##*/}
+split_database_url
+CURRENT=$PGDATABASE
 # sql <database> [options]: runs stdin. Fields are separated by a tab.
-sql() {
-  local url
-  url=$(database_url "$1")
-  shift
-  psql -X -q -At -F $'\t' -v ON_ERROR_STOP=1 "$@" "$url"
-}
+sql() { PGDATABASE=$1 psql -X -q -At -F $'\t' -v ON_ERROR_STOP=1 "${@:2}"; }
 
 # "schema.table<tab>rows" for every table of a database: SQL that makes the SQL.
 COUNT_TABLES="SELECT format('SELECT %L, count(*) FROM %I.%I', format('%I.%I', nspname, relname), nspname, relname)

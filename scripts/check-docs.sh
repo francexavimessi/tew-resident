@@ -34,18 +34,22 @@ Rollback
 Rollback ไปเวอร์ชันที่ไม่มี worker
 Backup และ restore
 ตั้งค่า backup
+กันไม่ให้ใครลบ backup
 รู้ได้อย่างไรว่า backup ยังทำงาน
 ซ้อม restore
 Restore จาก backup
+อีเมลหลัง restore
 Server เสียทั้งเครื่อง
 Restore จากสำเนา
 เฝ้าดูพื้นที่ disk
 Secrets
+เปลี่ยน Debian ของ PostgreSQL
 ติดตั้งให้หอใหม่
 ล้างข้อมูลตัวอย่างก่อนเปิดจริง
 Worker และงานเบื้องหลัง
 Google Search Console
 Google Business Profile
+ไม่รู้ว่าเวอร์ชันไหนรันอยู่
 EOS
 while IFS= read -r heading; do has_section "$BOOTSTRAP" "$heading"; done <<'EOS'
 deploy user
@@ -99,6 +103,15 @@ while IFS= read -r name; do
   esac
   grep -qE "^(# )?$name=" "$EXAMPLE" || problem "$EXAMPLE does not have $name of deploy/compose.prod.yaml"
 done < <(grep -v '^ *#' deploy/compose.prod.yaml | grep -oE '(^|[^$])\$\{[A-Z0-9_]+' | sed 's/.*{//' | sort -u)
+
+# The same PostgreSQL and the same Debian everywhere: "เปลี่ยน Debian ของ PostgreSQL" in the guide.
+postgres=''
+for file in compose.yaml deploy/compose.prod.yaml .github/workflows/ci.yml; do
+  tag=$(sed -nE 's/^ *image: (postgres:[^ ]+).*/\1/p' "$file" | sort -u)
+  [[ -n $tag && $tag == "${postgres:-$tag}" ]] ||
+    problem "$file has the image \"$tag\", not one image ${postgres:-of postgres} like the other files"
+  postgres=${postgres:-$tag}
+done
 
 [[ $problems -eq 0 ]] || exit 1
 echo 'check-docs: ok'

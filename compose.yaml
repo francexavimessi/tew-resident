@@ -40,7 +40,11 @@ x-api: &api
 
 services:
   db:
-    image: postgres:17
+    # Not `17`: the order of text comes from the C library of its Debian, and with another one the
+    # indexes are wrong until they are made again.
+    image: postgres:17-trixie
+    # Its errors without their DETAIL, which has the values: `Key (lower(email))=(...)`.
+    command: ['postgres', '-c', 'log_error_verbosity=terse']
     environment:
       # LOCAL-ONLY credentials for a throwaway development database on this machine.
       # They are not secret and must never be used for any other environment.

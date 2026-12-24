@@ -25,7 +25,7 @@ SQL=$HERE/reset-to-empty.sql
 # shellcheck disable=SC2016 # The variables of the container.
 sql() {
   compose "$SHA" exec -T -e PGAPPNAME=reset-to-empty backup \
-    sh -c 'exec psql -X -q -At -F " " -v ON_ERROR_STOP=1 "$DATABASE_URL"' 2>>"$LOG"
+    bash -c '. /opt/backup/lib.sh && exec psql -X -q -At -F " " -v ON_ERROR_STOP=1' 2>>"$LOG"
 }
 # 0: everything is deleted, 1: nothing, 2: unknown. After Ctrl-C the database may still be at work on
 # it, so this first waits for the end.
@@ -71,9 +71,7 @@ finish() {
   exit "$code"
 }
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+catch_signals
 
 preflight
 SHA=$(running_release)
@@ -111,7 +109,7 @@ quietly 'stopping the site' compose "$SHA" stop api worker web </dev/null
 say 'making a backup'
 output=$BASE/logs/.backup-output
 code=0
-compose "$SHA" exec -T backup backup.sh </dev/null >"$output" 2>&1 || code=$?
+compose "$SHA" exec -T backup backup.sh --before-reset </dev/null >"$output" 2>&1 || code=$?
 tee -a "$LOG" <"$output"
 SNAPSHOT=$(sed -n 's/^backup: stored snapshot \([0-9a-f]*\):.*/\1/p' "$output" | tail -n 1)
 rm -f "$output"
@@ -130,5 +128,5 @@ switch_to "$SHA" || exit 1
 IS_STOPPED=''
 say "done: https://$DOMAIN has no rooms and no accounts. The backup from before is $SNAPSHOT"
 say "to get everything back: deploy/backup/restore.sh $SNAPSHOT --with-uploads"
-say 'another backup on the same day replaces that one, so look at the site before you make one'
+say 'that backup is kept for 30 days'
 say 'NOW MAKE AN ADMIN, nobody can log in before that: dorm exec api node dist/cli.js admin-create'

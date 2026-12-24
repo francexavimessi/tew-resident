@@ -6,6 +6,8 @@
 #   backup.sh --status          when the last one was; exits 1 when that is too long ago
 #   backup.sh --check           whether the settings and the repository work
 #   backup.sh --this-is-right   now, although this server and the repository do not know each other
+#   backup.sh --before-reset    now, for scripts/reset-to-empty.sh: it stays for 30 days, whatever
+#                               other backups there are, and the first backup after that removes it
 #
 # Exits 0 only when everything is done: the snapshot is stored, old ones are removed, and on Sundays
 # the repository was checked. Only then BACKUP_HEARTBEAT_URL is called. 75: another one is running.
@@ -21,6 +23,8 @@ DUE_AFTER=$((24 * 3600))
 LATE_AFTER=$((26 * 3600))
 DISK_WARNING=80
 TRIES=3
+RESET_TAG=before-reset
+RESET_DAYS=30
 
 last_success() { cat "$STATE/last-success" 2>/dev/null || echo 0; }
 
@@ -47,7 +51,7 @@ check_repository() {
     fail 'the repository has backups that this server did not make. Restore the last one first (docs/deploy/README.md); if you do not need it: backup.sh --this-is-right'
 }
 
-IS_RIGHT=''
+IS_RIGHT='' TAG=()
 case ${1:-} in
   '') ;;
   --if-due)
@@ -65,7 +69,8 @@ case ${1:-} in
     exit 0
     ;;
   --this-is-right) IS_RIGHT=1 ;;
-  *) fail "no option \"$1\". There are --if-due, --status, --check and --this-is-right" ;;
+  --before-reset) TAG=(--tag "$RESET_TAG") ;;
+  *) fail "no option \"$1\". There are --if-due, --status, --check, --this-is-right and --before-reset" ;;
 esac
 
 if ! only_one; then
@@ -103,9 +108,19 @@ restic unlock --quiet
 
 # --- The database ---------------------------------------------------------------------------------
 
+# A full disk would stop the database itself. The dump is not compressed, but has no indexes.
+check_space() {
+  local size free
+  size=$(sql "$CURRENT" <<<'SELECT pg_database_size(current_database()) / 1024') || fail 'the database could not be read'
+  free=$(free_kb "$STATE")
+  [[ $free -gt $((size + 102400)) ]] ||
+    fail "the dump needs $((size / 1024 + 100)) MB, but only $((free / 1024)) MB of the disk are free (docs/deploy/README.md)"
+}
+
 # One transaction sees one moment, and pg_dump joins it.
 dump_database() {
   rm -rf "${STAGING:?}"
+  check_space
   mkdir -m 700 "$STAGING"
   {
     cat <<SQL
@@ -121,8 +136,8 @@ $PICTURE_PATHS;
 SQL
     # Without compression: restic compresses, and then it stores only what changed since yesterday.
     # shellcheck disable=SC2016 # The shell that psql starts expands it.
-    echo '\! pg_dump -Fc --compress=0 --lock-wait-timeout=60s --snapshot="$SNAPSHOT" -f "$DUMP.part" "$DATABASE_URL" && mv "$DUMP.part" "$DUMP"'
-  } | DUMP=$STAGING/database.dump psql -X -q -At -F $'\t' -v ON_ERROR_STOP=1 "$DATABASE_URL" ||
+    echo '\! pg_dump -Fc --compress=0 --lock-wait-timeout=60s --snapshot="$SNAPSHOT" -f "$DUMP.part" && mv "$DUMP.part" "$DUMP"'
+  } | DUMP=$STAGING/database.dump psql -X -q -At -F $'\t' -v ON_ERROR_STOP=1 ||
     fail 'the database could not be read'
   [[ -s $STAGING/database.dump ]] || fail 'pg_dump did not work'
   LC_ALL=C sort -o "$WORK/counts" "$WORK/counts"
@@ -156,7 +171,7 @@ for ((try = 1; ; try++)); do
   write_manifest
 
   code=0
-  restic backup --json --host "$RESTIC_HOST" --exclude "$UPLOADS/.*" --exclude "$UPLOADS/**/.tmp-*" \
+  restic backup --json --host "$RESTIC_HOST" ${TAG[@]+"${TAG[@]}"} --exclude "$UPLOADS/.*" --exclude "$UPLOADS/**/.tmp-*" \
     --exclude "$UPLOADS/cache" --exclude "$UPLOADS/databases" "$STAGING" "$UPLOADS" \
     >"$WORK/backup" || code=$?
   # 3: some files could not be read; they may have been deleted just now.
@@ -183,7 +198,13 @@ say "stored snapshot $snapshot: $(jq -r '"\(.tables | length) tables, \(.tables 
 
 # --- The repository -------------------------------------------------------------------------------
 
-restic forget --quiet --host "$RESTIC_HOST" --group-by host \
+# --keep-tag has no end, and such a snapshot holds personal data.
+expired=$(restic snapshots --json --host "$RESTIC_HOST" --tag "$RESET_TAG" |
+  jq -r --arg day "$(date -d "@$((STARTED - RESET_DAYS * 24 * 3600))" +%F)" '.[] | select(.time[0:10] < $day).id') ||
+  fail 'old snapshots could not be listed'
+# shellcheck disable=SC2086 # One word for each.
+[[ -z $expired ]] || restic forget --quiet $expired || fail 'old snapshots could not be removed'
+restic forget --quiet --host "$RESTIC_HOST" --group-by host --keep-tag "$RESET_TAG" \
   --keep-daily 14 --keep-weekly 8 --keep-monthly 6 --prune || fail 'old snapshots could not be removed'
 if [[ $(date +%u) == 7 ]]; then
   # The structure, and a part of the data itself, another one every week.

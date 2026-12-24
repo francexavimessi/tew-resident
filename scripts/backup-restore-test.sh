@@ -267,7 +267,14 @@ slip=payment_qr/aa/aaaaaaaa-0000-4000-8000-000000000000
 compose exec -T api sh -c "mkdir -p /data/uploads/$slip && echo picture >/data/uploads/$slip/qr.png"
 sql -d tew_resident -c "INSERT INTO files (kind, storage_key, mime, size_bytes, sha256, variants)
   VALUES ('PAYMENT_QR', '$slip', 'image/png', 8, repeat('a', 64), '{qr.png}')"
-compose exec -T backup sh -c 'mkdir -p /tmp/bin && cat >/tmp/bin/restic && chmod +x /tmp/bin/restic' <<'SH'
+# And every process of the server can read the arguments of the programs, so they have no password.
+compose exec -T backup sh -c 'mkdir -p /tmp/bin && cat >/tmp/bin/psql && chmod +x /tmp/bin/psql &&
+  cp /tmp/bin/psql /tmp/bin/pg_dump' <<'SH'
+#!/bin/sh
+echo "$0 $*" >>/tmp/arguments
+exec "/usr/bin/$(basename "$0")" "$@"
+SH
+compose exec -T backup sh -c 'cat >/tmp/bin/restic && chmod +x /tmp/bin/restic' <<'SH'
 #!/bin/sh
 if [ "$1" = backup ] && [ ! -e /tmp/waiting ]; then
   touch /tmp/waiting
@@ -284,6 +291,24 @@ compose exec -T backup touch /tmp/go
 wait "$pid" || { cat "$OUT/output" >&2; fail 'a backup with a stale lock and a deleted picture'; }
 says 'doing it again'
 [[ $(grep -c WARNING "$OUT/output") == 0 ]] || fail 'the second try was not complete'
+compose exec -T backup cat /tmp/arguments >"$OUT/arguments"
+grep -q /pg_dump "$OUT/arguments" || fail 'the arguments of pg_dump were not seen'
+! grep -F -e "$password" -e postgres:// "$OUT/arguments" || fail 'the password of the database is an argument'
+
+# A password with every kind of character, written as in an address.
+sql -d postgres -c "CREATE ROLE \"o'dd\" LOGIN PASSWORD 'p@s/s:w%41\\r&d?'"
+ends_with 0 'an unusual password' compose exec -T \
+  -e 'DATABASE_URL=postgresql://o%27dd:p%40s%2Fs%3Aw%2541%5Cr%26d%3F@db:5432/postgres?sslmode=disable&connect_timeout=5' \
+  backup bash -c '. /opt/backup/lib.sh; sql postgres <<<"SELECT session_user"; echo "$PGSSLMODE $PGCONNECT_TIMEOUT"'
+[[ $(tr '\n' ' ' <"$OUT/output") == "o'dd disable 5 " ]] || fail "an unusual password: $(<"$OUT/output")"
+sql -d postgres -c "DROP ROLE \"o'dd\""
+
+compose exec -T backup sh -c 'mkdir /tmp/full && cat >/tmp/full/df && chmod +x /tmp/full/df' <<'SH'
+#!/bin/sh
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 100 1000 99%% /\n'
+SH
+ends_with 1 'a full disk' compose exec -T backup sh -c 'PATH=/tmp/full:$PATH backup.sh'
+says 'the dump needs [0-9]+ MB, but only 0 MB of the disk are free'
 
 # A picture that is really lost does not stop the backups, but is told.
 lost=$(sql -d tew_resident -c "SELECT storage_key || '/' || variants[1] FROM files ORDER BY id LIMIT 1")
@@ -296,6 +321,13 @@ say 'wrong settings, a stale lock, two at once and vanishing pictures are handle
 # --- The backup that counts, and the end of the server ------------------------------------------
 
 compose stop api worker web >/dev/null 2>&1
+# What the worker would do at once after a restore: a hold that is over, and events that wait.
+sql -d tew_resident -c "UPDATE bookings SET hold_expires_at = now() - interval '1 hour'
+  WHERE id = (SELECT id FROM bookings WHERE status = 'PENDING' LIMIT 1)"
+sql -d tew_resident -c "INSERT INTO outbox_events (type, entity) VALUES ('MAIL_CAP_REACHED', 'test'), ('MAIL_CAP_REACHED', 'test')"
+waiting=$(sql -d tew_resident -c "SELECT count(*) FROM (SELECT id::text FROM outbox_events WHERE processed_at IS NULL
+  UNION ALL SELECT id::text FROM notification_deliveries WHERE status = 'PENDING') AS w")
+[[ $waiting -ge 2 ]] || fail 'no events wait'
 ends_with 0 'the last backup' backup
 rows tew_resident >"$OUT/rows"
 [[ $(wc -l <"$OUT/rows") -gt 10 ]] || fail 'the test did not count the tables'
@@ -320,13 +352,22 @@ says 'the repository has backups that this server did not make'
 
 ends_with 0 'the list of backups' restore --list
 says '^[0-9a-f]{8} .*/data/uploads|^1 snapshots'
-ends_with 0 'a rehearsal' restore latest --with-uploads --target-db rehearsal
+# A log that cannot be written is no failure of the restore.
+mkdir "$OUT/tee"
+printf '#!/bin/sh\n/usr/bin/tee "$@"\nexit 1\n' >"$OUT/tee/tee"
+chmod +x "$OUT/tee/tee"
+PATH="$OUT/tee:$PATH" ends_with 0 'a rehearsal' restore latest --with-uploads --target-db rehearsal
 says 'tables with [0-9]+ rows, as in the backup'
 says 'all [0-9]+ picture files are there'
+# For later: the next backup replaces this one.
+steps() { compose run --rm -T restore "$@"; }
+steps sh -c 'restic dump latest /var/lib/backup/staging/row-counts.json >/var/lib/backup/row-counts.json' 2>/dev/null
 rows rehearsal | diff "$OUT/rows" - || fail 'the rows are not those of the lost server'
 [[ -z $(pictures) ]] || fail 'the rehearsal left pictures'
 ends_with 1 'a restore that is not confirmed' restore latest --with-uploads </dev/null
 says 'NOT RESTORED. The site has the database and the pictures from before'
+says "EMAILS GO OUT AS SOON AS THE SITE RUNS: 1 bookings"
+says "^$waiting messages from the time of the backup were not sent yet"
 [[ $(databases) == 'postgres rehearsal tew_resident ' ]] || fail "databases left behind: $(databases)"
 
 ends_with 0 'the restore' confirmed latest --with-uploads
@@ -354,9 +395,55 @@ ends_with 1 'half of a dump' confirmed --from-file "$OUT/half.dump"
 says 'the dump could not be loaded'
 unchanged 'half of a dump'
 
+# A backup that starts while restore.sh waits for the answer: the site need not stop for that.
+started() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(compose ps -q api)"; }
+api=$(started)
+: >"$OUT/output"
+late_answer() {
+  until grep -q 'to go on' "$OUT/output"; do sleep 0.5; done
+  # Longer than `merge` waits for it, and not as long as that and `clean` together.
+  compose exec -T -d backup flock /var/lib/backup/lock sleep 45 </dev/null >/dev/null 2>&1
+  sleep 1
+  echo "$DOMAIN"
+}
+restore_late() { late_answer | deploy/backup/restore.sh --from-file "$predeploy"; }
+ends_with 1 'a backup during the question' restore_late
+says 'a backup is running'
+says 'NOT RESTORED'
+compose exec -T backup pkill sleep || true # Gone if the site stopped.
+[[ $(started) == "$api" ]] || fail 'the site stopped, although nothing had changed'
+unchanged 'a backup during the question'
+
+# Ctrl-C while the new database is migrated.
+cat >"$OUT/bin/docker" <<SH
+#!/usr/bin/env bash
+args=()
+for arg; do
+  args+=("\$arg")
+  if [[ \$arg == migrate && " \${args[*]} " == *' run '* ]]; then args+=(sleep 100) && break; fi
+done
+exec "$(command -v docker)" "\${args[@]}"
+SH
+migrates() { [[ -n $(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=migrate) ]]; }
+set -m # A process group of its own, as in a terminal.
+PATH="$OUT/bin:$PATH" deploy/backup/restore.sh --from-file "$predeploy" >"$OUT/output" 2>&1 </dev/null &
+pid=$!
+set +m
+until_ok 120 'the migration does not start' migrates
+kill -INT -- "-$pid"
+code=0
+wait "$pid" || code=$?
+[[ $code == 1 ]] || { cat "$OUT/output" >&2; fail "Ctrl-C while migrating: exit $code, not 1"; }
+says 'NOT RESTORED'
+if migrates; then fail 'the migration works on after Ctrl-C'; fi
+unchanged 'Ctrl-C while migrating'
+
+# "The database does not answer" is not "there is no such database".
+ends_with 1 'undo without the database' compose run --rm -T \
+  -e DATABASE_URL=postgres://tew:wrong-db-password@db:5432/tew_resident restore restore-steps.sh undo new old
+says 'the database does not answer'
+
 # verify.sh notices a row that is missing, and a table.
-steps() { compose run --rm -T restore "$@"; }
-steps sh -c 'restic dump latest /var/lib/backup/staging/row-counts.json >/var/lib/backup/row-counts.json' 2>/dev/null
 ends_with 0 'verify.sh of a complete database' steps verify.sh rehearsal /var/lib/backup/row-counts.json
 sql -d rehearsal -c 'DELETE FROM room_amenities WHERE ctid = (SELECT ctid FROM room_amenities LIMIT 1)' 2>/dev/null ||
   sql -d rehearsal -c 'DELETE FROM job_heartbeats WHERE ctid = (SELECT ctid FROM job_heartbeats LIMIT 1)'
@@ -409,6 +496,8 @@ kept=$(databases | tr ' ' '\n' | grep '^before_restore_' | tail -n 1)
 ends_with 0 'back to the database from before' confirmed --switch-to "$kept"
 before=$(databases)
 unchanged 'back to the database from before'
+# As a restore leaves it that was killed.
+sql -d postgres -c 'CREATE DATABASE restored_20200101_000000'
 ends_with 0 'the end of the restores' confirmed --finish
 [[ $(databases) == 'postgres tew_resident ' ]] || fail "--finish left $(databases)"
 say 'dumps of deployments and of an older release work, and there is a way back'
@@ -448,7 +537,7 @@ compose exec -T backup pkill sleep
 # The check of the repository works, and then the backup does not.
 cat >"$OUT/bin/docker" <<SH
 #!/bin/sh
-case " \$* " in *" backup.sh ") exit 1 ;; esac
+case " \$* " in *" backup.sh --before-reset ") exit 1 ;; esac
 exec "$(command -v docker)" "\$@"
 SH
 PATH="$OUT/bin:$PATH" ends_with 1 'emptying without a backup' reset
@@ -487,8 +576,18 @@ ends_with 0 'emptying' reset
 says 'NOW MAKE AN ADMIN'
 is_empty 'emptying'
 [[ $(named_snapshot) != "$snapshot" ]] || fail 'emptying made no backup of its own'
-compose exec -T backup restic snapshots --json | jq -e --arg id "$(named_snapshot)" 'any(.short_id == $id)' >/dev/null ||
-  fail 'the backup from before is not in the repository'
+# Another backup of the same day replaces the one before it, but not this one; the first backup after
+# 30 days removes it.
+snapshot=$(named_snapshot)
+has_snapshot() { compose exec -T backup restic snapshots --json | jq -e --arg id "$1" 'any(.short_id == $id)' >/dev/null; }
+ends_with 0 'a backup after emptying' backup
+has_snapshot "$snapshot" || fail 'a backup of the same day removed the one from before'
+compose exec -T backup sh -c 'mkdir -p /tmp/later && cat >/tmp/later/date && chmod +x /tmp/later/date' <<'SH'
+#!/bin/sh
+if [ "$*" = +%s ]; then echo $(($(/bin/date +%s) + 31 * 86400)); else exec /bin/date "$@"; fi
+SH
+ends_with 0 'a backup a month later' compose exec -T backup sh -c 'PATH=/tmp/later:$PATH backup.sh'
+if has_snapshot "$snapshot"; then fail 'the backup from before is still there after a month'; fi
 openssl rand -hex 12 | compose exec -T api node dist/cli.js admin-create --email admin@dorm.example.com \
   >"$OUT/admin" 2>&1 || fail "admin-create: $(cat "$OUT/admin")"
 [[ $(sql -d tew_resident -c "SELECT count(*) || ' ' || min(role::text) FROM users") == '1 ADMIN' ]] ||

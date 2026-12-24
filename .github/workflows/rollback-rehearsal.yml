@@ -1,0 +1,59 @@
+# A rollback from this branch to a release that is really in GHCR, such as the last one of the phase
+# before. By hand: Actions, rollback-rehearsal, "Run workflow". It is not part of ci.yml because that
+# one also runs for forks, and only this needs to read packages. ci.yml rolls back to made-up
+# releases, one of them without a worker.
+name: rollback-rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The full sha of the release to go back to
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check the sha
+        env:
+          SHA: ${{ inputs.sha }}
+        run: '[[ $SHA =~ ^[0-9a-f]{40}$ ]] || { echo "not a full sha of 40 characters"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose -p tew-smoke build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: .rollback
+          persist-credentials: false
+      - name: Download the images of that release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}
+          trap 'docker logout ghcr.io' EXIT
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          for app in api web backup; do
+            if [[ $app == backup ]] && ! grep -q '^  backup:' .rollback/deploy/compose.prod.yaml; then
+              continue
+            fi
+            docker pull "$registry/tew-resident-$app:$SHA"
+            docker tag "$registry/tew-resident-$app:$SHA" "tew-smoke-$app:$SHA"
+          done
+      - run: scripts/prod-smoke.sh
+        env:
+          SMOKE_OLD_SHA: ${{ inputs.sha }}
+          SMOKE_OLD_SOURCE: ${{ github.workspace }}/.rollback

@@ -170,6 +170,51 @@ ends_with 2 'deploy.sh without a full sha' env PATH="$WORK/bin:$PATH" scripts/de
 [[ -z $(ls -A "$WORK/empty") ]] || fail 'a refused script wrote something'
 say 'refuses a wrong machine'
 
+# --- Files of the scripts -----------------------------------------------------------------------
+# Still with the `docker` that does nothing, in folders of their own.
+
+# Three scripts find the lock of one that was killed, at the same moment.
+mkdir -p "$WORK/lock/.deploy-lock" "$WORK/slow"
+: >"$WORK/lock/.env"
+(exit) &
+echo $! >"$WORK/lock/.deploy-lock/pid"
+wait
+cat >"$WORK/slow/cat" <<'SH'
+#!/bin/sh
+/bin/cat "$@"
+case "$*" in */.deploy-lock/pid) sleep 1 ;; esac
+SH
+chmod +x "$WORK/slow/cat"
+for number in 1 2 3; do
+  PATH="$WORK/slow:$WORK/bin:$PATH" TEW_BASE=$WORK/lock \
+    bash -c '. scripts/release-lib.sh && preflight && echo "has the lock" && sleep 4' >"$WORK/lock-$number" 2>&1 &
+done
+wait
+[[ $(cat "$WORK"/lock-[123] | grep -c 'has the lock') == 1 ]] ||
+  fail "not exactly one script took over the lock: $(cat "$WORK"/lock-[123])"
+
+# aged <days> <file>
+aged() { perl -e '$at = time - 86400 * shift; open(F, ">>", $ARGV[0]); utime $at, $at, $ARGV[0]' "$1" "$2"; }
+dumps() { (cd "$WORK/prune/backups" && ls) | sed -E 's/(predeploy-)?(.*)\.dump/\2/' | tr '\n' ' '; }
+prune() { env PATH="$WORK/bin:$PATH" TEW_BASE="$WORK/prune" scripts/deploy.sh --prune; }
+mkdir -p "$WORK/prune/backups"
+: >"$WORK/prune/.env"
+echo predeploy-01.dump >"$WORK/prune/.previous-dump"
+for number in 01 02 03 04 05 06 07 08 09 10 11 12; do
+  aged $((2 * (12 - 10#$number))) "$WORK/prune/backups/predeploy-$number.dump"
+done
+aged 40 "$WORK/prune/backups/manual-old.dump"
+aged 1 "$WORK/prune/backups/manual-new.dump"
+aged 1 "$WORK/prune/backups/predeploy-13.dump.part"
+ends_with 0 'removing old dumps' prune
+[[ $(dumps) == 'manual-new 01 03 04 05 06 07 08 09 10 11 12 ' ]] || fail "removing old dumps left: $(dumps)"
+for number in 01 03 04 05 06 07 08 09 10 11 12; do
+  aged $((52 - 10#$number)) "$WORK/prune/backups/predeploy-$number.dump"
+done
+ends_with 0 'removing dumps of last month' prune
+[[ $(dumps) == 'manual-new 01 12 ' ]] || fail "removing dumps of last month left: $(dumps)"
+say 'one script at a time, and old dumps go'
+
 # --- The settings, as docs/deploy/README.md says ------------------------------------------------
 
 cp deploy/.env.production.example "$BASE/.env"
@@ -411,6 +456,12 @@ grep -q "$request_id" "$WORK/caddy.log" || fail 'the log of Caddy does not have 
 compose logs --no-color api worker web >"$WORK/app.log" 2>&1
 ! grep -qF -e "$password" -e "$admin_password" "$WORK/app.log" "$WORK/caddy.log" "$BASE"/logs/*.log ||
   fail 'a log has a password'
+# PostgreSQL tells the values of a row that is there twice, unless it is told not to.
+ends_with 1 'the same email twice' compose exec -T db psql -X -v ON_ERROR_STOP=1 -U tew tew_resident -c \
+  "INSERT INTO users SELECT (jsonb_populate_record(u, jsonb_build_object('id', gen_random_uuid()))).* FROM users u"
+compose logs --no-color --no-log-prefix db >"$WORK/db.log" 2>&1
+grep -q 'ERROR:  duplicate key value' "$WORK/db.log" || fail 'the log of the database does not have the error'
+! grep -F @ "$WORK/db.log" || fail 'the log of the database has an email address'
 say 'logs have no query strings'
 
 # --- The containers -----------------------------------------------------------------------------
@@ -425,6 +476,27 @@ id=$(compose ps -q backup)
 [[ $(compose exec -T backup id -u) != 0 ]] || fail 'the backup runs as root'
 mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}' "$id")
 [[ $mounts == *'/data/uploads:false '* && $mounts != *docker.sock* ]] || fail "the backup has too many rights: $mounts"
+for service in db api worker web caddy backup; do
+  [[ $(compose exec -T "$service" grep NoNewPrivs /proc/1/status) == *1 ]] || fail "$service can get new privileges"
+done
+# Bit 10, NET_BIND_SERVICE, and no other.
+[[ $(compose exec -T caddy grep CapBnd /proc/1/status) == *0000000000000400 ]] || fail 'caddy has too many rights'
+[[ $(docker network inspect -f '{{.Internal}}' "${PROJECT}_data") == true ]] || fail 'the network of the database is open'
+[[ $(docker inspect -f '{{len .NetworkSettings.Networks}}' "$(compose ps -q db)") == 1 ]] ||
+  fail 'the database is in another network too'
+# reaches_db <service>, by its name and by its address.
+reaches_db() {
+  compose exec -T "$1" node -e '
+    let left = process.argv.length - 1;
+    for (const host of process.argv.slice(1)) {
+      const socket = require("node:net").connect({ host, port: 5432, timeout: 3000 });
+      const no = () => { socket.destroy(); if (--left === 0) process.exit(1); };
+      socket.on("connect", () => process.exit(0)).once("error", no).once("timeout", no);
+    }
+  ' db "$(container db IPAddress)" 2>/dev/null
+}
+reaches_db api || fail 'the API does not reach the database'
+if reaches_db web; then fail 'the web server reaches the database'; fi
 # On a machine where nothing else has it.
 if [[ -z $(docker ps -q --filter publish=5432) ]] && (: </dev/tcp/127.0.0.1/5432) 2>/dev/null; then
   fail 'port 5432 is open'
@@ -467,6 +539,77 @@ ends_with 1 'a worker that does not start' env TEW_SOURCE="$WORK/broken" scripts
 says 'the worker does not stay up' 'the broken worker was not noticed'
 goes_back 'a worker that does not start'
 say 'three deployments that failed went back by themselves'
+
+# Ctrl-C while the database is migrated. The new migration would go on beside the old release.
+real_docker=$(command -v docker)
+mkdir "$WORK/hang" "$WORK/cut" "$WORK/full"
+cat >"$WORK/hang/docker" <<SH
+#!/usr/bin/env bash
+args=()
+for arg; do
+  args+=("\$arg")
+  if [[ \$arg == migrate && " \${args[*]} " == *' run '* ]]; then args+=(sleep 100) && break; fi
+done
+exec "$real_docker" "\${args[@]}"
+SH
+chmod +x "$WORK/hang/docker"
+migrates() { [[ -n $(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=migrate) ]]; }
+for number in 01 02 03 04 05 06 07 08 09 10 11 12; do aged 5 "$BASE/.env.bak-test$number"; done
+set -m # A process group of its own, as in a terminal.
+PATH="$WORK/hang:$PATH" scripts/deploy.sh "$SECOND" >"$WORK/output" 2>&1 &
+pid=$!
+set +m
+until_ok 60 'the migration does not start' migrates
+kill -INT -- "-$pid"
+code=0
+wait "$pid" || code=$?
+[[ $code == 1 ]] || { cat "$WORK/output" >&2; fail "Ctrl-C while migrating: exit $code, not 1"; }
+goes_back 'Ctrl-C while migrating'
+if migrates; then fail 'the migration works on after Ctrl-C'; fi
+[[ $(find "$BASE" -maxdepth 1 -name '.env.bak-*' | wc -l) -eq 10 ]] ||
+  fail 'a deployment that failed does not remove old files'
+
+# Deployments that must not begin.
+refuses() {
+  local what=$1 text=$2
+  shift 2
+  ends_with 2 "$what" "$@"
+  says "$text" "$what: the reason is missing"
+  runs "$FIRST"
+  is_up "$what"
+}
+# Without its end a dump still has its list of tables.
+cat >"$WORK/cut/docker" <<SH
+#!/bin/sh
+case "\$*" in *pg_dump*) ;; *) exec "$real_docker" "\$@" ;; esac
+"$real_docker" "\$@" >"$WORK/whole"
+head -c \$((\$(wc -c <"$WORK/whole") * 19 / 20)) "$WORK/whole"
+SH
+cat >"$WORK/full/df" <<'SH'
+#!/bin/sh
+case "$FULL:$2" in backups:*/backups | all:*) free=1000 ;; *) free=99999999 ;; esac
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100 100 %s 99%% /\n' "$free"
+SH
+chmod +x "$WORK/cut/docker" "$WORK/full/df"
+before=$(ls "$BASE/backups")
+refuses 'a dump that is cut off' 'could not be dumped' env PATH="$WORK/cut:$PATH" scripts/deploy.sh "$SECOND"
+refuses 'no space for the images' 'a deployment needs .* MB of the disk are free' \
+  env PATH="$WORK/full:$PATH" FULL=all scripts/deploy.sh "$SECOND"
+refuses 'no space for the dump' 'the dump of the database needs .* MB of the disk are free' \
+  env PATH="$WORK/full:$PATH" FULL=backups scripts/deploy.sh "$SECOND"
+[[ $(ls "$BASE/backups") == "$before" ]] || fail 'a refused deployment left a dump'
+# What a power failure could leave.
+for script in deploy.sh rollback.sh; do
+  : >"$BASE/.deployed-tag"
+  set_env SMTP_URL not-a-url
+  ends_with 2 "$script without knowing what runs" "scripts/$script" "$FIRST"
+  says 'do not say which release' "$script does not say why it refused"
+  echo "$FIRST" >"$BASE/.deployed-tag"
+  cat "$WORK/env.good" >"$BASE/.env"
+  runs "$FIRST"
+  is_up "$script without knowing what runs"
+done
+say 'Ctrl-C ends the migration; half a dump, a full disk and a lost .deployed-tag change nothing'
 
 # --- Rolling back -------------------------------------------------------------------------------
 
@@ -545,5 +688,7 @@ if [[ -n $OLD ]]; then
   done
   say "rolled back to $OLD"
 fi
+# The dump from before the newest release, for whoever goes back to the one before.
+[[ -s $BASE/backups/$(<"$BASE/.previous-dump") ]] || fail '.previous-dump names no dump'
 [[ ! -e $BASE/.deploy-lock ]] || fail 'the lock was left behind'
 say 'rollback.sh went back and removed the added services'

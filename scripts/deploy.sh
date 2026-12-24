@@ -3,6 +3,7 @@
 # of this repository (docs/deploy/README.md):
 #
 #   scripts/deploy.sh <sha>     the full sha of a commit on main whose release workflow is green
+#   scripts/deploy.sh --prune   only removes old dumps, settings and logs, for cron
 #
 # It takes the compose file and the Caddyfile of that commit, checks the settings, gets the images,
 # dumps the database, migrates it, starts the release and waits until it works. If a step fails, the
@@ -17,10 +18,10 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 . "$HERE/release-lib.sh"
 
 SHA=${1:-}
-is_sha "$SHA" && [[ $# -eq 1 ]] || refuse 'usage: scripts/deploy.sh <full sha of 40 characters>'
+{ is_sha "$SHA" || [[ $SHA == --prune ]]; } && [[ $# -eq 1 ]] || refuse 'usage: scripts/deploy.sh <full sha of 40 characters>'
 
 # What to undo: nothing, or the switch to the new release.
-IS_SWITCHING=''
+IS_SWITCHING='' DUMP=''
 finish() {
   local code=$?
   exec >&3 2>&4
@@ -28,6 +29,7 @@ finish() {
   trap '' INT TERM HUP
   set +e
   if [[ $code -ne 0 && -n $IS_SWITCHING ]]; then
+    stop_tools
     keep_logs "$SHA"
     code=1
     if [[ -n $BEFORE ]]; then
@@ -43,15 +45,16 @@ finish() {
       say "FAILED, and going back failed too. THE SITE MAY BE DOWN. The log is $LOG"
     fi
   fi
+  # Not after `refuse`, which says that nothing was changed.
+  [[ -z $HAS_LOCK || $code -eq 2 ]] || prune
   unlock
   exit "$code"
 }
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+catch_signals
 
 preflight
+[[ $SHA != --prune ]] || exit 0
 BEFORE=$(running_release)
 
 # --- Nothing that runs changes in this part -----------------------------------------------------
@@ -75,11 +78,15 @@ check_backup_settings "$SHA"
 # A release that ran before is still here; postgres and caddy get their security updates.
 policy=always
 if is_test; then policy=missing; fi
+# New images need about 2 GB. This is where Docker keeps them; on macOS that is in a virtual machine.
+images=$(docker info -f '{{.DockerRootDir}}')
+[[ -d $images ]] || images=$BASE
+needs_space "$images" $((2 * 1024 * 1024)) 'a deployment'
 quietly 'getting the images' compose "$SHA" pull --policy "$policy" ||
   refuse 'the images could not be downloaded. Is the release workflow of this commit green, and did you run "docker login ghcr.io"?'
 
 dump_database() {
-  local db dump=$BASE/backups/predeploy-$STAMP.dump
+  local db size dump=$BASE/backups/predeploy-$STAMP.dump
   find_db() {
     docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=db
   }
@@ -92,11 +99,17 @@ dump_database() {
     quietly 'starting the database' compose "${BEFORE:-$SHA}" up -d --wait db || return 1
     db=$(find_db)
   fi
+  # shellcheck disable=SC2016 # The variables of the container.
+  size=$(docker exec "$db" sh -c 'exec psql -X -qAt -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "SELECT pg_database_size(current_database()) / 1024"' 2>>"$LOG") || return 1
+  # The dump is compressed, so this is more than enough.
+  needs_space "$BASE/backups" $((size + 102400)) 'the dump of the database'
   say "dumping the database to $dump"
+  # `pg_restore` writes all of it to nowhere: --list would not notice that the end is missing.
   # shellcheck disable=SC2016 # The variables of the container.
   docker exec "$db" sh -c 'exec pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$dump.part" 2>>"$LOG" &&
-    docker exec -i "$db" pg_restore --list <"$dump.part" >/dev/null 2>>"$LOG" &&
-    mv "$dump.part" "$dump" && return 0
+    docker exec -i "$db" pg_restore -f /dev/null <"$dump.part" 2>>"$LOG" &&
+    mv "$dump.part" "$dump" && DUMP=$dump && return 0
   rm -f "$dump.part"
   return 1
 }
@@ -110,14 +123,13 @@ IS_SWITCHING=1
 # Exit 75: a lock took too long, which is safe to try again. The waiting is in the command itself.
 for try in 1 2 3 4 5; do
   code=0
-  quietly "migrating the database (try $try)" compose "$SHA" run --rm -T migrate || code=$?
+  quietly "migrating the database (try $try)" run_tool "$SHA" migrate || code=$?
   [[ $code -eq 75 ]] || break
 done
 [[ $code -eq 0 ]] || exit 1
 
 switch_to "$SHA"
-record "$SHA" "$BEFORE"
-IS_SWITCHING=''
+record "$SHA" "$BEFORE" "$DUMP"
 
 # Images of all but the three newest releases: they would fill the disk, and a rollback downloads
 # them again.

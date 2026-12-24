@@ -12,6 +12,7 @@
 #   <base>/current         link to the release that runs
 #   <base>/.deployed-tag   its sha; .previous-tag has the one before
 #   <base>/backups         a dump of the database from before each deployment
+#   <base>/.previous-dump  the one that shows the data as .previous-tag left it
 #   <base>/logs            what Docker said
 #
 # No volume is ever removed here, and nothing is stopped or started before `preflight` is sure that
@@ -26,8 +27,11 @@ PROJECT=${TEW_PROJECT:-tew-resident}
 NAME=$(basename "$0" .sh)
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 LOG=/dev/null
-# How many dumps, settings and logs are kept.
+# How many dumps, settings and logs are kept, and dumps for how many days: they hold personal data.
 KEEP_FILES=10
+KEEP_DAYS=30
+# On the containers of `run_tool`.
+RUN_LABEL=tew.run=$STAMP-$$
 
 # A signal can end a command whose output goes to a file; the end is told on the screen anyway.
 exec 3>&1 4>&2
@@ -75,6 +79,28 @@ compose() {
     -f "$BASE/releases/$sha/compose.prod.yaml" "$@"
 }
 
+# run_tool <sha> <arguments...>: `compose run` with a container that `stop_tools` finds. After Ctrl-C
+# it would work on: only the command that shows its output ends.
+run_tool() {
+  local sha=$1
+  shift
+  compose "$sha" --progress quiet run --rm -T --label "$RUN_LABEL" "$@"
+}
+stop_tools() {
+  local ids
+  ids=$(docker ps -q --filter "label=$RUN_LABEL")
+  # shellcheck disable=SC2086 # One word for each.
+  [[ -z $ids ]] || docker stop $ids >/dev/null
+}
+
+# needs_space <folder> <KB> <what>: a full disk stops the database, and with it the site.
+needs_space() {
+  local free
+  free=$(df -Pk "$1" | awk 'NR == 2 { print $4 }')
+  [[ $free -ge $2 ]] ||
+    refuse "$3 needs $(($2 / 1024)) MB, but only $((free / 1024)) MB of the disk are free. How to make room: docs/deploy/README.md, \"เฝ้าดูพื้นที่ disk\""
+}
+
 # --- Is this the right machine? -----------------------------------------------------------------
 
 preflight() {
@@ -93,7 +119,8 @@ preflight() {
   foreign_containers
 
   mkdir "$BASE/.deploy-lock" 2>/dev/null || take_over_lock
-  echo $$ >"$BASE/.deploy-lock/pid"
+  echo $$ >"$BASE/.deploy-lock/pid.$$"
+  mv -f "$BASE/.deploy-lock/pid.$$" "$BASE/.deploy-lock/pid"
   HAS_LOCK=1
   chmod 600 "$BASE/.env"
   mkdir -p "$BASE/releases" "$BASE/backups" "$BASE/logs"
@@ -115,13 +142,20 @@ foreign_containers() {
 }
 
 HAS_LOCK=''
+# Of a script that was killed. Several may find it at once: only one can make the folder `after-<pid>`,
+# and only while the lock is still that of <pid>.
 take_over_lock() {
   local pid
-  pid=$(cat "$BASE/.deploy-lock/pid" 2>/dev/null || true)
-  if [[ -z $pid ]] || kill -0 "$pid" 2>/dev/null; then
-    refuse "another deployment is running${pid:+ (process $pid)}. If you are sure that none is: rm -r $BASE/.deploy-lock"
+  pid=$(lock_owner)
+  if [[ -n $pid ]] && ! kill -0 "$pid" 2>/dev/null &&
+    mkdir "$BASE/.deploy-lock/after-$pid" 2>/dev/null; then
+    [[ $(lock_owner) != "$pid" ]] || return 0
+    rmdir "$BASE/.deploy-lock/after-$pid" 2>/dev/null || true
+    pid=''
   fi
+  refuse "another deployment is running${pid:+ (process $pid)}. If you are sure that none is: rm -r $BASE/.deploy-lock"
 }
+lock_owner() { cat "$BASE/.deploy-lock/pid" 2>/dev/null || true; }
 unlock() { [[ -z $HAS_LOCK ]] || rm -rf "$BASE/.deploy-lock"; }
 
 # --- Settings -----------------------------------------------------------------------------------
@@ -262,13 +296,20 @@ caddy_answers() {
   done
 }
 
-# The release that ran when the script started, if any.
+# The release that ran when the script started, if any. Without knowing it, a failure would take a
+# working site for a first deployment, and remove its containers.
 running_release() {
-  local sha
+  local sha services
   sha=$(cat "$BASE/.deployed-tag" 2>/dev/null || true)
   if is_sha "$sha" && [[ -f $BASE/releases/$sha/compose.prod.yaml && -f $BASE/.env.deployed ]]; then
     echo "$sha"
+    return
   fi
+  # `db` alone is what a deployment starts that then could not make its dump.
+  services=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" \
+    --format '{{.Label "com.docker.compose.service"}}') || refuse 'Docker did not list its containers'
+  ! grep -qxE 'api|worker|web|caddy' <<<"$services" ||
+    refuse "there are containers of the site, but $BASE/.deployed-tag, .env.deployed and releases/ do not say which release they are. What to do: docs/deploy/README.md, \"ปัญหาที่พบบ่อย\""
 }
 
 # go_back <sha>: after a failure, the release that ran before with the settings it ran with.
@@ -289,24 +330,60 @@ backup_env() {
   chmod 600 "$BASE/.env.bak-$STAMP"
 }
 
-# record <sha> <the one before>: called only when the release works.
+# record <sha> <the one before> [<dump>]: called only when the release works. Everything is written
+# beside the old files first, so a full disk or a power failure leaves the old ones or the new ones,
+# and never an empty one. From the first `mv` on it is done: Ctrl-C comes too late to go back.
 record() {
+  local file files=(.env.deployed .deployed-tag)
   cp "$BASE/.env" "$BASE/.env.deployed.new"
-  mv -f "$BASE/.env.deployed.new" "$BASE/.env.deployed"
-  if [[ -n $2 && $2 != "$1" ]]; then echo "$2" >"$BASE/.previous-tag"; fi
-  echo "$1" >"$BASE/.deployed-tag"
-  ln -sfn "releases/$1" "$BASE/current"
-  touch "$BASE/releases/$1"
+  echo "$1" >"$BASE/.deployed-tag.new"
+  if [[ -n $2 && $2 != "$1" ]]; then
+    echo "$2" >"$BASE/.previous-tag.new"
+    files+=(.previous-tag)
+    if [[ -n ${3:-} ]]; then
+      basename "$3" >"$BASE/.previous-dump.new"
+      files+=(.previous-dump)
+    fi
+  fi
+  sync
+  trap '' INT TERM HUP
+  for file in "${files[@]}"; do mv -f "$BASE/$file.new" "$BASE/$file"; done
+  # shellcheck disable=SC2034 # Of the script that sources this.
+  IS_SWITCHING=''
+  # Only for people, and for which images are removed first.
+  ln -sfn "releases/$1" "$BASE/current" || say "WARNING: the link $BASE/current was not changed"
+  touch "$BASE/releases/$1" || say "WARNING: the time of $BASE/releases/$1 was not changed"
+  catch_signals
+}
+catch_signals() {
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+}
+
+# At the end of every deployment and rollback, also of one that failed. The newest dump and the one of
+# the release before stay whatever their age.
+prune() {
+  local file newest previous
   drop_old "$BASE"/.env.bak-*
-  drop_old "$BASE"/backups/predeploy-*.dump
   drop_old "$BASE"/logs/*.log
+  # Cut off by something that nobody could catch. The lock is ours, so no one is writing it.
+  rm -f "$BASE"/backups/predeploy-*.dump.part
+  previous=$(cat "$BASE/.previous-dump" 2>/dev/null || true)
+  # shellcheck disable=SC2012 # The names are ours.
+  newest=$(ls -t "$BASE"/backups/predeploy-*.dump 2>/dev/null | head -n 1 || true)
+  {
+    too_many "$BASE"/backups/predeploy-*.dump
+    find "$BASE/backups" -maxdepth 1 -type f \( -name 'predeploy-*.dump' -o -name 'manual-*.dump' \) -mtime +"$KEEP_DAYS"
+  } | while IFS= read -r file; do
+    [[ $file == "$newest" || $(basename "$file") == "$previous" ]] || rm -f "$file"
+  done || true
 }
 
 # Our own files, whose names end with the time: all but the newest.
+# shellcheck disable=SC2012 # The names are ours.
+too_many() { ls -t "$@" 2>/dev/null | tail -n "+$((KEEP_FILES + 1))" || true; }
 drop_old() {
   local file
-  # shellcheck disable=SC2012 # The names are ours.
-  ls -t "$@" 2>/dev/null | tail -n "+$((KEEP_FILES + 1))" | while IFS= read -r file; do
-    rm -f "$file"
-  done || true
+  too_many "$@" | while IFS= read -r file; do rm -f "$file"; done || true
 }

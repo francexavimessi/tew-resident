@@ -15,11 +15,19 @@ on:
   push:
     branches-ignore: [main]
   workflow_call:
+    outputs:
+      images-key:
+        description: The key of the cache with images.tar
+        value: ${{ jobs.docker.outputs.images-key }}
+      image-ids:
+        description: The ids of the images that were tested, one in each line
+        value: ${{ jobs.docker.outputs.image-ids }}
 
-# A new push to a branch cancels the run of the one before.
+# A new push to a branch cancels the run of the one before. Not on main: every commit there gets its
+# images. Each has a group of its own, since a group lets only one run wait.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -57,7 +65,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres: &postgres
-        image: postgres:17
+        image: postgres:17-trixie
         env:
           # The local-only login of compose.yaml, which the tests use by default.
           POSTGRES_USER: tew
@@ -149,10 +157,9 @@ jobs:
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      # Only for the release of ROLLBACK_SHA.
-      packages: read
+    outputs:
+      images-key: ${{ steps.images.outputs.key }}
+      image-ids: ${{ steps.images.outputs.ids }}
     env:
       # /api/health of the images says it; the smoke test checks that.
       APP_VERSION: ${{ github.sha }}
@@ -172,36 +179,9 @@ jobs:
       # SMOKE_BROWSER: a guest books and moves in, over https in a browser, with the emails.
       - uses: ./.github/actions/setup
       - run: pnpm --filter @tew-resident/e2e exec playwright install --with-deps --only-shell chromium
-      # The rehearsal of a rollback to a release that is really in GHCR, such as the last one of the
-      # phase before: set the repository variable ROLLBACK_SHA to its full sha. Without it only made-up
-      # releases are rolled back, one of them without a worker.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: vars.ROLLBACK_SHA != ''
-        with:
-          ref: ${{ vars.ROLLBACK_SHA }}
-          path: .rollback
-          persist-credentials: false
-      - name: Download the images of ROLLBACK_SHA
-        if: vars.ROLLBACK_SHA != ''
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SHA: ${{ vars.ROLLBACK_SHA }}
-        run: |
-          registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}
-          trap 'docker logout ghcr.io' EXIT
-          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
-          for app in api web backup; do
-            if [[ $app == backup ]] && ! grep -q '^  backup:' .rollback/deploy/compose.prod.yaml; then
-              continue
-            fi
-            docker pull "$registry/tew-resident-$app:$SHA"
-            docker tag "$registry/tew-resident-$app:$SHA" "tew-smoke-$app:$SHA"
-          done
       - run: scripts/prod-smoke.sh
         env:
           SMOKE_BROWSER: '1'
-          SMOKE_OLD_SHA: ${{ vars.ROLLBACK_SHA }}
-          SMOKE_OLD_SOURCE: ${{ vars.ROLLBACK_SHA && format('{0}/.rollback', github.workspace) }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -212,12 +192,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       # `lighthouse` measures these very images, and release.yml publishes them. In the cache and not
-      # an artifact: artifacts count against the storage of the account, and these are large.
-      - run: docker save -o images.tar tew-smoke-api:local tew-smoke-web:local tew-smoke-backup:local
+      # an artifact: artifacts count against the storage of the account, and these are large. A cache
+      # is never overwritten, so each attempt of this job has a key of its own.
+      - name: Save the images
+        id: images
+        run: |
+          images=(tew-smoke-api:local tew-smoke-web:local tew-smoke-backup:local)
+          docker save -o images.tar "${images[@]}"
+          {
+            echo "key=images-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_SHA"
+            echo 'ids<<END'
+            docker image inspect -f '{{.Id}}' "${images[@]}"
+            echo END
+          } >>"$GITHUB_OUTPUT"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: images.tar
-          key: images-${{ github.run_id }}-${{ github.sha }}
+          key: ${{ steps.images.outputs.key }}
 
   # Mobile, median of 3 runs for each page: lighthouserc.json.
   lighthouse:
@@ -235,7 +226,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: images.tar
-          key: images-${{ github.run_id }}-${{ github.sha }}
+          key: ${{ needs.docker.outputs.images-key }}
           fail-on-cache-miss: true
       - run: docker load -i images.tar
       - name: Start the stack

@@ -56,18 +56,11 @@ NEW=${TARGET:-restored_$TIME}
 # What to undo: the new database that this run made, and the switch.
 MADE='' IS_SWITCHING=''
 
-steps() { compose "$SHA" --progress quiet run --rm -T restore restore-steps.sh "$@"; }
-# On the screen and in the log.
-show() { "$@" 2>&1 | tee -a "$LOG"; }
+steps() { run_tool "$SHA" restore restore-steps.sh "$@"; }
+# On the screen and in the log. Only the command itself can fail: a log that cannot be written is no
+# reason to go back.
+show() { "$@" 2>&1 | { tee -a "$LOG" || true; }; }
 stop_site() { quietly 'stopping the site' compose "$SHA" stop api worker web backup; }
-# After Ctrl-C the container of a step may still work.
-stop_steps() {
-  local ids
-  ids=$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
-    --filter label=com.docker.compose.service=restore)
-  # shellcheck disable=SC2086 # One word for each.
-  [[ -z $ids ]] || docker stop $ids >/dev/null
-}
 finish() {
   local code=$?
   exec >&3 2>&4
@@ -75,7 +68,7 @@ finish() {
   trap '' INT TERM HUP
   set +e
   if [[ $code -ne 0 && -n $MADE$IS_SWITCHING ]]; then
-    stop_steps
+    stop_tools
     code=1
     if [[ -n $IS_SWITCHING ]]; then
       keep_logs "$SHA"
@@ -83,20 +76,20 @@ finish() {
       { stop_site && show steps undo "$NEW" "$OLD" && switch_to "$SHA"; } </dev/null || code=3
     fi
     # Never while the site may be using it.
-    [[ $code -eq 3 ]] || show steps clean "$MADE" </dev/null || say "WARNING: $MADE is still there"
+    [[ $code -eq 3 ]] || show steps clean "$MADE" </dev/null || say "WARNING: $MADE is still there. Remove it with: dorm exec db dropdb -U tew $MADE"
     if [[ $code -eq 1 ]]; then
       say "NOT RESTORED. The site has the database and the pictures from before. The log is $LOG"
     else
       say "FAILED, and going back failed too. THE SITE MAY BE DOWN. The log is $LOG"
+      say "the data from before may be in the database $OLD. Back to it: deploy/backup/restore.sh --switch-to $OLD"
+      say "if that says \"there is no database $OLD\", the site still has the database from before"
     fi
   fi
   unlock
   exit "$code"
 }
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+catch_signals
 
 preflight
 SHA=$(running_release)
@@ -116,7 +109,7 @@ confirm() {
 
 case $ACTION in
   list)
-    compose "$SHA" --progress quiet run --rm -T restore \
+    run_tool "$SHA" restore \
       restic snapshots --host backup --group-by host </dev/null
     exit
     ;;
@@ -146,17 +139,18 @@ else
 fi
 # 3: complete, except for pictures. The question below says it again.
 [[ $code -eq 0 || $code -eq 3 ]] || exit 1
-note=''
+missing=''
 if [[ $code -eq 3 ]]; then
-  note='
+  missing='
 SOME PICTURES ARE MISSING, see above: their places will be empty.'
-  [[ -n $WITH_UPLOADS ]] || note+=' A restore of a snapshot with --with-uploads brings pictures back.'
+  [[ -n $WITH_UPLOADS ]] || missing+=' A restore of a snapshot with --with-uploads brings pictures back.'
 fi
+note=$missing
 
 # A backup of an older release gets what this one needs. More than that harms nothing: see
 # scripts/rollback.sh.
 # shellcheck disable=SC2016 # The shell of the container expands it.
-quietly "migrating $NEW" compose "$SHA" --progress quiet run --rm -T migrate sh -c '
+quietly "migrating $NEW" run_tool "$SHA" migrate sh -c '
   base=${DATABASE_URL%%\?*}
   DATABASE_URL="${base%/*}/$1${DATABASE_URL#"$base"}" exec node dist/cli.js migrate
 ' sh "$NEW" </dev/null
@@ -164,9 +158,18 @@ quietly "migrating $NEW" compose "$SHA" --progress quiet run --rm -T migrate sh 
 if [[ $ACTION == restore && -n $TARGET ]]; then
   show steps clean </dev/null
   MADE=''
-  say "the backup works: it is in the database $TARGET, and the site did not change.$note"
+  say "the backup works: it is in the database $TARGET, and the site did not change.$missing"
   say "remove it with: dorm exec db dropdb -U tew $TARGET"
   exit 0
+fi
+
+# What the worker does at once with a database of yesterday.
+pending=$(steps pending "$NEW" </dev/null) || exit 1
+read -r holds messages <<<"$pending"
+if [[ $holds -gt 0 || $messages -gt 0 ]]; then
+  note+="
+EMAILS GO OUT AS SOON AS THE SITE RUNS: $holds bookings whose time to pay is over expire now, and
+$messages messages from the time of the backup were not sent yet. The guests may have had them already."
 fi
 
 # --- The switch -----------------------------------------------------------------------------------
@@ -175,13 +178,17 @@ confirm "The site will use $NEW. WHAT WAS ENTERED AFTER THAT BACKUP DISAPPEARS F
 The database of now is kept as $OLD. The site stops for about half a minute.$note" || exit 1
 
 IS_SWITCHING=1
-show steps merge "$OLD" </dev/null
+code=0
+show steps merge "$OLD" </dev/null || code=$?
+# 75: a backup has the lock since the question. Nothing was changed, so the site need not stop.
+[[ $code -ne 75 ]] || IS_SWITCHING=''
+[[ $code -eq 0 ]] || exit 1
 stop_site
 show steps swap "$NEW" "$OLD" </dev/null
 switch_to "$SHA"
 IS_SWITCHING='' MADE=''
 if [[ -n $FROM ]]; then show steps adopt </dev/null || true; fi
 show steps clean </dev/null || say 'WARNING: temporary files of the restore are still there'
-say "restored. https://$DOMAIN has the data of the backup$note"
+say "restored. https://$DOMAIN has the data of the backup$missing"
 say "the data from before is in $OLD. Back to it: deploy/backup/restore.sh --switch-to $OLD"
 say 'when you are sure that you do not need it any more: deploy/backup/restore.sh --finish'

@@ -15,23 +15,23 @@
 
 `package.json` ล็อก major ไว้ (`^`) และ `pnpm-lock.yaml` ล็อกเวอร์ชันจริง
 
-| ส่วน                | เวอร์ชัน                       |
-| ------------------ | ---------------------------- |
-| Node.js            | 24 LTS (`engines.node >=24`) |
-| pnpm               | 10.34.10                     |
-| Next.js            | 16.5.2                       |
-| React              | 19.3.1                       |
-| Fastify            | 5.12.10                      |
-| TypeScript         | 6.0.3 (`~6.0`)               |
-| Vitest             | 5.1.2                        |
-| zod                | 4.6.7                        |
-| ESLint             | 10.17.0                      |
-| PostgreSQL         | 17 (image `postgres:17`)     |
-| Caddy              | 2.11 (image `caddy:2.11`)    |
-| drizzle-orm        | 0.45.4                       |
-| drizzle-kit        | 0.31.11                      |
-| pg (node-postgres) | 8.23.1                       |
-| nodemailer         | 10.6.8                       |
+| ส่วน                | เวอร์ชัน                          |
+| ------------------ | ------------------------------- |
+| Node.js            | 24 LTS (`engines.node >=24`)    |
+| pnpm               | 10.34.10                        |
+| Next.js            | 16.5.2                          |
+| React              | 19.3.1                          |
+| Fastify            | 5.12.10                         |
+| TypeScript         | 6.0.3 (`~6.0`)                  |
+| Vitest             | 5.1.2                           |
+| zod                | 4.6.7                           |
+| ESLint             | 10.17.0                         |
+| PostgreSQL         | 17 (image `postgres:17-trixie`) |
+| Caddy              | 2.11 (image `caddy:2.11`)       |
+| drizzle-orm        | 0.45.4                          |
+| drizzle-kit        | 0.31.11                         |
+| pg (node-postgres) | 8.23.1                          |
+| nodemailer         | 10.6.8                          |
 
 TypeScript อยู่ที่ 6.0.x เพราะ typescript-eslint 8 และ eslint-config-next 16 รองรับแค่ `<6.1.0` (ยังไม่รองรับ TypeScript 7)
 
@@ -68,7 +68,12 @@ docker compose up --build
 
 - เปิดด้วย `localhost` เท่านั้น ไม่ใช่ `127.0.0.1` เพราะ API รับเฉพาะ `Origin` ที่ตรงกับ `PUBLIC_SITE_URL`
 - ทุกครั้งที่ start service `migrate` จะ apply migration ที่ค้าง แล้ว seed เฉพาะเมื่อ DB ยังไม่มีหอ (`--if-empty`) ข้อมูลที่มีอยู่ไม่ถูกเขียนทับ
-- ไม่มีบัญชี admin เริ่มต้น สร้างเองหลังระบบขึ้นแล้ว: `docker compose exec api node dist/cli.js admin-create` หรือตั้ง `SEED_ADMIN_EMAIL` และ `SEED_ADMIN_PASSWORD` (อย่างน้อย 12 ตัว) ก่อน `up` ซึ่งใช้บนเครื่อง dev เท่านั้น
+- ไม่มีบัญชี admin เริ่มต้น สร้างเองหลังระบบขึ้นแล้ว: `docker compose exec api node dist/cli.js admin-create` หรือให้สร้างตอน start (เฉพาะเครื่อง dev รหัสอย่างน้อย 12 ตัว) แล้ว login ที่ `http://localhost:8080/login`:
+
+  ```sh
+  SEED_ADMIN_EMAIL=admin@dorm.example.com SEED_ADMIN_PASSWORD='local-only-password' docker compose up --build
+  ```
+
 - สั่งงานเบื้องหลังทันที: `docker compose exec worker node dist/cli.js jobs run <ชื่อ>`
 - ทุก port เปิดเฉพาะ `127.0.0.1` ส่วน API ไม่เปิด port เลย เข้าได้ทาง Caddy เท่านั้น
 
@@ -179,8 +184,8 @@ pnpm --filter @tew-resident/e2e e2e csp booking                     # เฉพ�
 - เมื่อ `e2e` หรือ `lighthouse` ไม่ผ่าน ดาวน์โหลด report ได้จากหน้า run (เก็บ 7 วัน) เปิด trace ด้วย `pnpm --filter @tew-resident/e2e exec playwright show-trace <trace.zip>`
 - PR จาก branch ใน repo นี้ใช้ผลจาก push ไม่รันซ้ำ ส่วน PR จาก fork รันผ่าน `pull-request.yml`
 - CI ตรวจ commit ของ branch เอง ไม่ใช่ผลหลัง merge จึงควร merge `main` ล่าสุดเข้า branch ก่อน merge PR
-- push ไป `main` รันผ่าน `release.yml`: ถ้าผ่านทุก job จะ push image ชุดที่ทดสอบแล้วไปที่ `ghcr.io/<owner>/tew-resident-api:<sha>` และ `tew-resident-web:<sha>` (linux/amd64)
-- ซ้อม rollback ไป release ที่อยู่ใน GHCR จริง: ตั้ง repository variable `ROLLBACK_SHA` เป็น sha เต็มของ release นั้น job `docker` จะ deploy ถอยไป และตรวจว่าสถานะห้องไม่เปลี่ยน ถ้าไม่ตั้งจะข้ามขั้นนี้
+- push ไป `main` รันผ่าน `release.yml`: ถ้าผ่านทุก job จะ push image ชุดที่ทดสอบแล้วไปที่ `ghcr.io/<owner>/tew-resident-api:<sha>`, `tew-resident-web:<sha>` และ `tew-resident-backup:<sha>` (linux/amd64)
+- ซ้อม rollback ไป release ที่อยู่ใน GHCR จริง: Actions → **rollback-rehearsal** → Run workflow แล้วใส่ sha เต็มของ release นั้น ระบบจะ deploy ถอยไป และตรวจว่าสถานะห้องไม่เปลี่ยน
 - ไม่ต้องตั้ง secret ใด ๆ การ push image ใช้ `GITHUB_TOKEN` ของ Actions
 - Dependabot (`.github/dependabot.yml`) เปิด PR อัปเดตเดือนละครั้ง
 
@@ -290,7 +295,7 @@ pnpm db:migrate                  # ใช้ DATABASE_URL จาก .env (ค่
 pnpm test                        # unit + integration
 ```
 
-- `compose.yaml` มี service `db` (image `postgres:17`, volume `pgdata`, healthcheck `pg_isready`) เปิด port ให้เฉพาะ `127.0.0.1:5432` user/password ในไฟล์ใช้บนเครื่อง dev เท่านั้น ห้ามใช้ที่อื่น
+- `compose.yaml` มี service `db` (image `postgres:17-trixie`, volume `pgdata`, healthcheck `pg_isready`) เปิด port ให้เฉพาะ `127.0.0.1:5432` user/password ในไฟล์ใช้บนเครื่อง dev เท่านั้น ห้ามใช้ที่อื่น
 - ลบข้อมูลทั้งหมดบนเครื่อง ทั้ง DB และรูปใน volume `uploads`: `docker compose down -v` (กู้คืนไม่ได้)
 - Migration อยู่ที่ `apps/api/drizzle/` เป็นไฟล์ SQL ที่รีวิวได้ และเพิ่มได้อย่างเดียว (ไม่มี DROP/RENAME ของของเดิม) `pnpm db:migrate` apply ทุกไฟล์ที่ยังไม่ได้รันใน transaction เดียว และถือ advisory lock ไว้ จึงรันพร้อมกันหลายตัวได้โดยไม่ซ้ำ
 - แก้ schema: แก้ `apps/api/src/db/schema/*.ts` → `pnpm db:generate --name <ชื่อ>` → อ่าน SQL ที่ได้ → `pnpm db:migrate`; SQL ที่เขียนเอง (เช่น view): `pnpm db:generate --custom --name <ชื่อ>` แล้วใส่ SQL ในไฟล์ว่างที่ได้
